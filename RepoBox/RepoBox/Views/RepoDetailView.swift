@@ -3,6 +3,7 @@ import UIKit
 
 struct RepoDetailView: View {
     @EnvironmentObject private var app: AppState
+    @Environment(\.dismiss) private var dismiss
     @State private var repo: Repo
     @State private var tab: DetailTab = .releases
 
@@ -20,6 +21,8 @@ struct RepoDetailView: View {
     @State private var visibilityBusy = false
     @State private var visibilityError: String?
     @State private var actionError: String?
+
+    @State private var showDeleteSheet = false
 
     @State private var safariItem: SafariItem?
     @State private var exportItem: ExportItem?
@@ -58,6 +61,8 @@ struct RepoDetailView: View {
                 case .actions:
                     actionsSection
                 }
+
+                dangerZoneCard
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
@@ -114,6 +119,24 @@ struct RepoDetailView: View {
             Button("OK", role: .cancel) { actionError = nil }
         } message: {
             Text(actionError ?? "")
+        }
+        .sheet(isPresented: $showDeleteSheet) {
+            DeleteRepoSheet(repo: repo) {
+                guard let client = app.client else {
+                    return GitHubError.noToken.errorDescription
+                }
+                do {
+                    try await client.deleteRepository(owner: repo.ownerLogin, repo: repo.name)
+                    return nil
+                } catch {
+                    return error.localizedDescription
+                }
+            } onDeleted: {
+                showDeleteSheet = false
+                app.remove(repo: repo)
+                app.showNotice("Deleted repository \(repo.name).")
+                dismiss()
+            }
         }
     }
 
@@ -186,6 +209,26 @@ struct RepoDetailView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+            }
+        }
+    }
+
+    private var dangerZoneCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Delete repository", systemImage: "exclamationmark.triangle")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.danger)
+                Text("Deleting \(repo.name) removes the repository and all its releases, files, and history. This cannot be undone.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(role: .destructive) {
+                    showDeleteSheet = true
+                } label: {
+                    Label("Delete this repository…", systemImage: "trash")
+                }
+                .buttonStyle(.bordered)
             }
         }
     }
@@ -429,6 +472,99 @@ struct RepoDetailView: View {
             if toast == text {
                 toast = nil
             }
+        }
+    }
+}
+
+// MARK: - Delete confirmation sheet
+
+struct DeleteRepoSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let repo: Repo
+    let delete: @MainActor () async -> String?
+    let onDeleted: @MainActor () -> Void
+
+    @State private var typedName = ""
+    @State private var isDeleting = false
+    @State private var errorMessage: String?
+
+    private var canDelete: Bool {
+        !isDeleting && typedName.trimmingCharacters(in: .whitespacesAndNewlines) == repo.name
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("This cannot be undone.")
+                                .font(.headline)
+                            Text("Deleting \(repo.fullName) removes the repository, all its releases, all its files, and its full commit history. Everyone with access loses it, and GitHub cannot restore it. This cannot be undone.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+
+                Section("Confirm") {
+                    Text("To enable the delete button, type the repository name: \(repo.name)")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    TextField(repo.name, text: $typedName)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .disabled(isDeleting)
+                    Button(role: .destructive) {
+                        Task { await performDelete() }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if isDeleting {
+                                ProgressView()
+                                Text("Deleting…")
+                            } else {
+                                Label("Delete repository permanently", systemImage: "trash")
+                            }
+                        }
+                    }
+                    .disabled(!canDelete)
+                }
+
+                if let errorMessage {
+                    Section("GitHub error") {
+                        ErrorBanner(message: errorMessage)
+                    }
+                    .listRowBackground(Color.clear)
+                }
+            }
+            .navigationTitle("Delete repository")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                    .disabled(isDeleting)
+                }
+            }
+            .interactiveDismissDisabled(isDeleting)
+        }
+    }
+
+    @MainActor
+    private func performDelete() async {
+        guard canDelete else { return }
+        isDeleting = true
+        errorMessage = nil
+        let error = await delete()
+        isDeleting = false
+        if let error {
+            errorMessage = error
+        } else {
+            onDeleted()
         }
     }
 }

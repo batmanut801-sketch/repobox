@@ -33,6 +33,13 @@ struct ReposView: View {
                     }
                 }
         }
+        .overlay(alignment: .bottom) {
+            if let notice = app.notice {
+                ToastView(text: notice)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: app.notice)
         .task {
             if app.hasToken && !app.hasLoadedRepos {
                 await app.loadRepos()
