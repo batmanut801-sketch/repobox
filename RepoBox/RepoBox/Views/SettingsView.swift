@@ -74,8 +74,8 @@ struct SettingsView: View {
                 }
 
                 Section("Token scopes") {
-                    Text("Use a classic personal access token with the repo and workflow scopes.")
-                    Text("repo: read private repositories, change repository visibility, and create repositories. workflow: commit workflow files when you create a repository from a starter.")
+                    Text("Use a classic personal access token with the repo, workflow, and delete_repo scopes.")
+                    Text("repo: read private repositories, change repository visibility, and create repositories. workflow: commit workflow files when you create a repository from a starter. delete_repo: delete repositories. Without it, deleting a repository fails.")
                     Link("Create a classic token on GitHub", destination: URL(string: "https://github.com/settings/tokens/new")!)
                     Text("A fine-grained token may not work for some actions, such as creating repositories or changing visibility.")
                         .foregroundStyle(.secondary)

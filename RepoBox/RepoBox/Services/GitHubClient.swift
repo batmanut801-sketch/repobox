@@ -35,9 +35,9 @@ enum GitHubError: LocalizedError {
                 return "GitHub rate limit reached. Wait a few minutes and try again."
             }
             if detail.isEmpty {
-                return "GitHub refused this action. Check that your token has the repo and workflow scopes."
+                return "GitHub refused this action. Check that your token has the repo, workflow, and delete_repo scopes."
             }
-            return "GitHub refused this action: \(detail)"
+            return "GitHub refused this action: \(detail) To delete a repository, the classic token needs the delete_repo scope and admin rights on the repository."
         case 404:
             return detail.isEmpty
                 ? "Not found on GitHub. Check your token scopes and the repository name."
@@ -121,6 +121,14 @@ struct GitHubClient: Sendable {
             method: "PATCH",
             path: "/repos/\(segment(owner))/\(segment(repo))",
             body: body
+        )
+    }
+
+    /// Deletes a repository. GitHub replies with 204 No Content on success.
+    func deleteRepository(owner: String, repo: String) async throws {
+        _ = try await sendData(
+            method: "DELETE",
+            path: "/repos/\(segment(owner))/\(segment(repo))"
         )
     }
 

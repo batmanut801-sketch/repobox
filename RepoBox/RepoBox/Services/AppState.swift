@@ -10,6 +10,7 @@ final class AppState: ObservableObject {
     @Published var isLoadingRepos = false
     @Published var reposError: String?
     @Published var hasLoadedRepos = false
+    @Published var notice: String?
 
     private let keychain = KeychainStore()
 
@@ -40,6 +41,7 @@ final class AppState: ObservableObject {
         repos = []
         reposError = nil
         hasLoadedRepos = false
+        notice = nil
     }
 
     func testConnection(token raw: String) async throws -> GitHubUser {
@@ -77,5 +79,20 @@ final class AppState: ObservableObject {
             repos.insert(repo, at: 0)
         }
         hasLoadedRepos = true
+    }
+
+    func remove(repo: Repo) {
+        repos.removeAll { $0.id == repo.id }
+    }
+
+    /// Shows a short message at the bottom of the Repositories screen, then clears it.
+    func showNotice(_ text: String) {
+        notice = text
+        Task {
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            if notice == text {
+                notice = nil
+            }
+        }
     }
 }
