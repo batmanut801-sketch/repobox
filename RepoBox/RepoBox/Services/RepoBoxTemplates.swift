@@ -571,7 +571,7 @@ enum StarterTemplate: String, CaseIterable, Identifiable {
 
         - `App.tsx`: screen code
         - `app.json`: app name (`ExpoStarter`), slug, and iOS bundle ID (`com.example.expostarter`). Change the bundle ID to match your provisioning profile before you sign.
-        - `package.json`: Expo SDK 52 and React Native 0.76
+        - `package.json`: Expo SDK 58 and React Native 0.88
 
         The workflow runs `npx expo prebuild --platform ios`, builds with `xcodebuild` without code signing, and uploads the IPA to a GitHub release.
         """#),
@@ -596,14 +596,14 @@ enum StarterTemplate: String, CaseIterable, Identifiable {
             "ios": "expo run:ios"
           },
           "dependencies": {
-            "expo": "~52.0.0",
-            "expo-status-bar": "~2.0.0",
-            "react": "18.3.1",
-            "react-native": "0.76.9"
+            "expo": "~58.1.4",
+            "expo-status-bar": "~58.0.6",
+            "react": "19.3.0",
+            "react-native": "0.88.2"
           },
           "devDependencies": {
-            "@types/react": "~18.3.12",
-            "typescript": "~5.3.3"
+            "@types/react": "~19.3.0",
+            "typescript": "~6.0.3"
           }
         }
         """#),
@@ -767,7 +767,7 @@ enum StarterTemplate: String, CaseIterable, Identifiable {
                   TAG="ipa-${{ github.run_number }}"
                   gh release create "$TAG" ExpoStarter-unsigned.ipa \
                     --title "ExpoStarter $TAG" \
-                    --notes "Unsigned ExpoStarter IPA (arm64, iOS 15+), version 1.0.${{ github.run_number }} (build ${{ github.run_number }})."
+                    --notes "Unsigned ExpoStarter IPA (arm64), build ${{ github.run_number }}, from run ${{ github.run_id }}."
         """#)
     ]
 }
