@@ -1,0 +1,813 @@
+import SwiftUI
+import UIKit
+
+struct RepoDetailView: View {
+    @EnvironmentObject private var app: AppState
+    @State private var repo: Repo
+    @State private var tab: DetailTab = .releases
+
+    @State private var releases: [Release] = []
+    @State private var isLoadingReleases = false
+    @State private var releasesError: String?
+    @State private var hasLoadedReleases = false
+
+    @State private var runs: [WorkflowRun] = []
+    @State private var isLoadingRuns = false
+    @State private var runsError: String?
+    @State private var hasLoadedRuns = false
+
+    @State private var pendingPrivate: Bool?
+    @State private var visibilityBusy = false
+    @State private var visibilityError: String?
+    @State private var actionError: String?
+
+    @State private var safariItem: SafariItem?
+    @State private var exportItem: ExportItem?
+    @State private var busyReleaseAssetID: Int?
+    @State private var toast: String?
+
+    enum DetailTab: String, CaseIterable, Identifiable {
+        case releases = "Releases"
+        case actions = "Actions"
+        var id: String { rawValue }
+    }
+
+    init(repo: Repo) {
+        _repo = State(initialValue: repo)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                headerCard
+                visibilityCard
+                if let visibilityError {
+                    ErrorBanner(message: visibilityError)
+                }
+
+                Picker("Section", selection: $tab) {
+                    ForEach(DetailTab.allCases) { item in
+                        Text(item.rawValue).tag(item)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                switch tab {
+                case .releases:
+                    releasesSection
+                case .actions:
+                    actionsSection
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 32)
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle(repo.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable {
+            if tab == .releases {
+                await loadReleases()
+            } else {
+                await loadRuns()
+            }
+        }
+        .task {
+            if !hasLoadedReleases {
+                await loadReleases()
+            }
+        }
+        .onChange(of: tab) { _, newValue in
+            guard newValue == .actions, !hasLoadedRuns, !isLoadingRuns else { return }
+            Task { await loadRuns() }
+        }
+        .overlay(alignment: .bottom) {
+            if let toast {
+                ToastView(text: toast)
+            }
+        }
+        .sheet(item: $safariItem) { item in
+            SafariView(url: item.url)
+                .ignoresSafeArea()
+        }
+        .sheet(item: $exportItem) { item in
+            DocumentExporter(urls: item.urls) {
+                exportItem = nil
+            }
+            .ignoresSafeArea()
+        }
+        .confirmationDialog(confirmTitle, isPresented: confirmPresented, titleVisibility: .visible) {
+            Button(confirmButtonTitle, role: pendingPrivate == true ? ButtonRole.destructive : nil) {
+                if let target = pendingPrivate {
+                    pendingPrivate = nil
+                    Task { await applyVisibility(isPrivate: target) }
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                pendingPrivate = nil
+            }
+        } message: {
+            Text(confirmMessage)
+        }
+        .alert("Could not finish", isPresented: alertPresented) {
+            Button("OK", role: .cancel) { actionError = nil }
+        } message: {
+            Text(actionError ?? "")
+        }
+    }
+
+    // MARK: - Cards
+
+    private var headerCard: some View {
+        Card {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(repo.fullName)
+                        .font(.headline)
+                        .lineLimit(2)
+                    if let description = repo.description, !description.isEmpty {
+                        Text(description)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                Pill(text: repo.isPrivate ? "Private" : "Public", color: repo.isPrivate ? .orange : .green)
+            }
+
+            HStack(spacing: 14) {
+                Label(repo.defaultBranch, systemImage: "arrow.triangle.branch")
+                if let updated = repo.pushedAt ?? repo.updatedAt {
+                    Label(Format.date(updated), systemImage: "clock")
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+            if let url = URL(string: repo.htmlURL) {
+                Link(destination: url) {
+                    Label("Open on GitHub", systemImage: "arrow.up.right.square")
+                        .font(.subheadline.weight(.medium))
+                }
+            }
+        }
+    }
+
+    private var visibilityCard: some View {
+        Card {
+            Toggle(isOn: visibilityBinding) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Private repository")
+                        .font(.subheadline.weight(.semibold))
+                    Text(repo.isPrivate ? "Only you and invited collaborators can see it." : "Anyone on the internet can see it.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .disabled(visibilityBusy)
+
+            if visibilityBusy {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Updating visibility…")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: repo.isPrivate ? "exclamationmark.triangle.fill" : "eye.fill")
+                        .foregroundStyle(repo.isPrivate ? Color.orange : Color.secondary)
+                        .font(.caption)
+                    Text(repo.isPrivate
+                         ? "Making this repository public shows all its files, releases, and commit history to everyone."
+                         : "This repository is public. Everyone can see all its files, releases, and commit history.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    // MARK: - Releases
+
+    @ViewBuilder
+    private var releasesSection: some View {
+        if isLoadingReleases && releases.isEmpty {
+            loadingCard("Loading releases…")
+        } else if let error = releasesError, releases.isEmpty {
+            errorCard(error) {
+                Task { await loadReleases() }
+            }
+        } else if releases.isEmpty {
+            Card {
+                ContentUnavailableView(
+                    "No releases yet",
+                    systemImage: "shippingbox",
+                    description: Text("When a build workflow publishes a release, its files show here. Pull down to refresh.")
+                )
+            }
+        } else {
+            if let error = releasesError {
+                ErrorBanner(message: error)
+            }
+            ForEach(releases) { release in
+                ReleaseCard(
+                    release: release,
+                    busyAssetID: busyReleaseAssetID,
+                    onOpen: { asset in openInSafari(asset.browserDownloadURL) },
+                    onSave: { asset in saveReleaseAsset(asset) },
+                    onCopy: { asset in copyLink(asset.browserDownloadURL, note: "Download link copied.") }
+                )
+            }
+        }
+    }
+
+    // MARK: - Workflow runs
+
+    @ViewBuilder
+    private var actionsSection: some View {
+        if isLoadingRuns && runs.isEmpty {
+            loadingCard("Loading workflow runs…")
+        } else if let error = runsError, runs.isEmpty {
+            errorCard(error) {
+                Task { await loadRuns() }
+            }
+        } else if runs.isEmpty {
+            Card {
+                ContentUnavailableView(
+                    "No workflow runs yet",
+                    systemImage: "hammer",
+                    description: Text("Push code or start a workflow on GitHub, then pull down to refresh.")
+                )
+            }
+        } else {
+            if let error = runsError {
+                ErrorBanner(message: error)
+            }
+            ForEach(runs) { run in
+                RunCard(owner: repo.ownerLogin, repoName: repo.name, run: run)
+            }
+        }
+    }
+
+    private func loadingCard(_ text: String) -> some View {
+        Card {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text(text)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.vertical, 8)
+        }
+    }
+
+    @ViewBuilder
+    private func errorCard(_ message: String, retry: @escaping () -> Void) -> some View {
+        Card {
+            ErrorBanner(message: message)
+            Button("Try again", action: retry)
+                .buttonStyle(.borderedProminent)
+        }
+    }
+
+    // MARK: - Confirm dialog
+
+    private var confirmPresented: Binding<Bool> {
+        Binding(
+            get: { pendingPrivate != nil },
+            set: { if !$0 { pendingPrivate = nil } }
+        )
+    }
+
+    private var alertPresented: Binding<Bool> {
+        Binding(
+            get: { actionError != nil },
+            set: { if !$0 { actionError = nil } }
+        )
+    }
+
+    private var confirmTitle: String {
+        pendingPrivate == true ? "Make this repository private?" : "Make this repository public?"
+    }
+
+    private var confirmButtonTitle: String {
+        pendingPrivate == true ? "Make Private" : "Make Public"
+    }
+
+    private var confirmMessage: String {
+        if pendingPrivate == true {
+            return "Only you and people you invite will be able to see \(repo.fullName) and its history."
+        }
+        return "Everyone will be able to see all files, releases, and commit history in \(repo.fullName)."
+    }
+
+    private var visibilityBinding: Binding<Bool> {
+        Binding(
+            get: { repo.isPrivate },
+            set: { newValue in
+                guard newValue != repo.isPrivate else { return }
+                pendingPrivate = newValue
+            }
+        )
+    }
+
+    // MARK: - Actions
+
+    @MainActor
+    private func applyVisibility(isPrivate: Bool) async {
+        guard let client = app.client else {
+            visibilityError = GitHubError.noToken.errorDescription
+            return
+        }
+        visibilityBusy = true
+        visibilityError = nil
+        defer { visibilityBusy = false }
+        do {
+            let requested = isPrivate
+            let updated = try await client.setPrivate(owner: repo.ownerLogin, repo: repo.name, isPrivate: requested)
+            repo = updated
+            app.upsert(repo: updated)
+            showToast(requested ? "Repository is now private." : "Repository is now public.")
+            if tab == .releases {
+                await loadReleases()
+            } else {
+                await loadRuns()
+            }
+        } catch {
+            visibilityError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func loadReleases() async {
+        guard let client = app.client else {
+            releasesError = GitHubError.noToken.errorDescription
+            return
+        }
+        isLoadingReleases = true
+        releasesError = nil
+        defer { isLoadingReleases = false }
+        do {
+            let list = try await client.releases(owner: repo.ownerLogin, repo: repo.name)
+            releases = list
+                .filter { !$0.draft }
+                .sorted { $0.displayDate > $1.displayDate }
+            hasLoadedReleases = true
+        } catch is CancellationError {
+        } catch {
+            releasesError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func loadRuns() async {
+        guard let client = app.client else {
+            runsError = GitHubError.noToken.errorDescription
+            return
+        }
+        isLoadingRuns = true
+        runsError = nil
+        defer { isLoadingRuns = false }
+        do {
+            let list = try await client.workflowRuns(owner: repo.ownerLogin, repo: repo.name)
+            runs = list.sorted { $0.createdAt > $1.createdAt }
+            hasLoadedRuns = true
+        } catch is CancellationError {
+        } catch {
+            runsError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func openInSafari(_ urlString: String) {
+        guard let url = URL(string: urlString) else {
+            actionError = "This file has no usable link."
+            return
+        }
+        safariItem = SafariItem(url: url)
+    }
+
+    @MainActor
+    private func copyLink(_ urlString: String, note: String) {
+        UIPasteboard.general.string = urlString
+        showToast(note)
+    }
+
+    @MainActor
+    private func saveReleaseAsset(_ asset: ReleaseAsset) {
+        guard busyReleaseAssetID == nil else { return }
+        guard let client = app.client else {
+            actionError = GitHubError.noToken.errorDescription
+            return
+        }
+        busyReleaseAssetID = asset.id
+        Task {
+            defer { busyReleaseAssetID = nil }
+            do {
+                let fileURL = try await client.downloadFile(
+                    from: asset.url,
+                    accept: "application/octet-stream",
+                    filename: asset.name
+                )
+                exportItem = ExportItem(urls: [fileURL])
+            } catch is CancellationError {
+            } catch {
+                actionError = error.localizedDescription
+            }
+        }
+    }
+
+    @MainActor
+    private func showToast(_ text: String) {
+        toast = text
+        Task {
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            if toast == text {
+                toast = nil
+            }
+        }
+    }
+}
+
+// MARK: - Release card
+
+struct ReleaseCard: View {
+    let release: Release
+    let busyAssetID: Int?
+    let onOpen: (ReleaseAsset) -> Void
+    let onSave: (ReleaseAsset) -> Void
+    let onCopy: (ReleaseAsset) -> Void
+
+    var body: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(release.shortLabel)
+                        .font(.headline)
+                        .lineLimit(2)
+                    Spacer(minLength: 8)
+                    Text(release.tagName)
+                        .font(.caption.monospaced().weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(AppTheme.accent.opacity(0.14), in: Capsule())
+                        .foregroundStyle(AppTheme.accent)
+                }
+
+                HStack(spacing: 10) {
+                    Label(Format.date(release.displayDate), systemImage: "calendar")
+                    if release.prerelease {
+                        Text("Pre-release")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+                Divider()
+
+                if release.assets.isEmpty {
+                    Text("This release has no files attached.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(release.assets) { asset in
+                        ReleaseAssetRow(
+                            asset: asset,
+                            isBusy: busyAssetID == asset.id,
+                            onOpen: { onOpen(asset) },
+                            onSave: { onSave(asset) },
+                            onCopy: { onCopy(asset) }
+                        )
+                        if asset.id != release.assets.last?.id {
+                            Divider().opacity(0.6)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct ReleaseAssetRow: View {
+    let asset: ReleaseAsset
+    let isBusy: Bool
+    let onOpen: () -> Void
+    let onSave: () -> Void
+    let onCopy: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "doc.zipper")
+                    .font(.title3)
+                    .foregroundStyle(AppTheme.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(asset.name)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(2)
+                    Text("\(Format.bytes(asset.size)) · \(Format.date(asset.displayDate))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            HStack(spacing: 8) {
+                Button(action: onOpen) {
+                    Label("Open", systemImage: "safari")
+                }
+                Button(action: onSave) {
+                    if isBusy {
+                        Label("Saving…", systemImage: "hourglass")
+                    } else {
+                        Label("Save", systemImage: "arrow.down.to.line")
+                    }
+                }
+                .disabled(isBusy)
+                Button(action: onCopy) {
+                    Label("Copy Link", systemImage: "link")
+                }
+            }
+            .font(.caption.weight(.medium))
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+        }
+    }
+}
+
+// MARK: - Workflow run card
+
+struct RunCard: View {
+    @EnvironmentObject private var app: AppState
+    let owner: String
+    let repoName: String
+    let run: WorkflowRun
+
+    @State private var expanded = false
+    @State private var artifacts: [Artifact] = []
+    @State private var didLoad = false
+    @State private var isLoading = false
+    @State private var errorMessage: String?
+    @State private var busyArtifactID: Int?
+    @State private var copiedArtifactID: Int?
+    @State private var exportItem: ExportItem?
+    @State private var actionError: String?
+
+    var body: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\(run.name ?? "Workflow") #\(run.runNumber)")
+                            .font(.headline)
+                            .lineLimit(2)
+                        if let title = run.displayTitle, !title.isEmpty {
+                            Text(title)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    Pill(text: run.statusText, color: run.statusColor)
+                }
+
+                HStack(spacing: 10) {
+                    if let branch = run.headBranch, !branch.isEmpty {
+                        Label(branch, systemImage: "arrow.triangle.branch")
+                    }
+                    Label(Format.date(run.createdAt), systemImage: "clock")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+                if let url = URL(string: run.htmlURL) {
+                    Link(destination: url) {
+                        Label("Open run on GitHub", systemImage: "arrow.up.right.square")
+                            .font(.caption.weight(.medium))
+                    }
+                }
+
+                Divider()
+
+                if run.isCompleted {
+                    Button {
+                        toggleExpanded()
+                    } label: {
+                        HStack {
+                            Label(expanded ? "Hide artifacts" : "Show artifacts", systemImage: "shippingbox")
+                                .font(.subheadline.weight(.medium))
+                            Spacer()
+                            Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                                .font(.caption)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(AppTheme.accent)
+
+                    if expanded {
+                        artifactsContent
+                    }
+                } else {
+                    Text("Artifacts appear here when this run finishes.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .sheet(item: $exportItem) { item in
+            DocumentExporter(urls: item.urls) {
+                exportItem = nil
+            }
+            .ignoresSafeArea()
+        }
+        .alert("Could not finish", isPresented: alertPresented) {
+            Button("OK", role: .cancel) { actionError = nil }
+        } message: {
+            Text(actionError ?? "")
+        }
+    }
+
+    private var alertPresented: Binding<Bool> {
+        Binding(
+            get: { actionError != nil },
+            set: { if !$0 { actionError = nil } }
+        )
+    }
+
+    @ViewBuilder
+    private var artifactsContent: some View {
+        if isLoading && artifacts.isEmpty {
+            HStack(spacing: 8) {
+                ProgressView()
+                Text("Loading artifacts…")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        } else if let errorMessage, artifacts.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                ErrorBanner(message: errorMessage)
+                Button("Try again") {
+                    Task { await loadArtifacts(force: true) }
+                }
+                .font(.footnote)
+            }
+        } else if artifacts.isEmpty {
+            Text("This run has no artifacts.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        } else {
+            ForEach(artifacts) { artifact in
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(artifact.name)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(2)
+                        Text("\(Format.bytes(artifact.sizeInBytes)) · \(Format.date(artifact.createdAt))\(artifact.expired ? " · Expired" : "")")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    HStack(spacing: 8) {
+                        Button {
+                            saveArtifact(artifact)
+                        } label: {
+                            if busyArtifactID == artifact.id {
+                                Label("Saving…", systemImage: "hourglass")
+                            } else {
+                                Label("Save ZIP", systemImage: "arrow.down.to.line")
+                            }
+                        }
+                        .disabled(busyArtifactID != nil || artifact.expired)
+
+                        Button {
+                            copyArtifactLink(artifact)
+                        } label: {
+                            if copiedArtifactID == artifact.id {
+                                Label("Copied", systemImage: "checkmark")
+                            } else {
+                                Label("Copy Link", systemImage: "link")
+                            }
+                        }
+                    }
+                    .font(.caption.weight(.medium))
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                }
+                if artifact.id != artifacts.last?.id {
+                    Divider().opacity(0.6)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func toggleExpanded() {
+        expanded.toggle()
+        if expanded && !didLoad {
+            Task { await loadArtifacts(force: false) }
+        }
+    }
+
+    @MainActor
+    private func loadArtifacts(force: Bool) async {
+        if isLoading { return }
+        if didLoad && !force { return }
+        guard let client = app.client else {
+            errorMessage = GitHubError.noToken.errorDescription
+            return
+        }
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+        do {
+            artifacts = try await client.artifacts(owner: owner, repo: repoName, runID: run.id)
+            didLoad = true
+        } catch is CancellationError {
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func saveArtifact(_ artifact: Artifact) {
+        guard busyArtifactID == nil else { return }
+        guard let client = app.client else {
+            actionError = GitHubError.noToken.errorDescription
+            return
+        }
+        busyArtifactID = artifact.id
+        let filename = artifact.name.lowercased().hasSuffix(".zip") ? artifact.name : artifact.name + ".zip"
+        Task {
+            defer { busyArtifactID = nil }
+            do {
+                let fileURL = try await client.downloadFile(
+                    from: artifact.archiveDownloadURL,
+                    accept: "application/vnd.github+json",
+                    filename: filename
+                )
+                exportItem = ExportItem(urls: [fileURL])
+            } catch is CancellationError {
+            } catch {
+                actionError = error.localizedDescription
+            }
+        }
+    }
+
+    @MainActor
+    private func copyArtifactLink(_ artifact: Artifact) {
+        UIPasteboard.general.string = artifact.archiveDownloadURL
+        copiedArtifactID = artifact.id
+        Task {
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            if copiedArtifactID == artifact.id {
+                copiedArtifactID = nil
+            }
+        }
+    }
+}
+
+// MARK: - Workflow run display helpers
+
+extension WorkflowRun {
+    var statusText: String {
+        if status == "completed" {
+            switch conclusion ?? "" {
+            case "success": return "Success"
+            case "failure": return "Failed"
+            case "cancelled": return "Cancelled"
+            case "skipped": return "Skipped"
+            case "timed_out": return "Timed out"
+            case "action_required": return "Action needed"
+            case "neutral": return "Neutral"
+            default: return "Completed"
+            }
+        }
+        switch status {
+        case "in_progress": return "Running"
+        case "queued": return "Queued"
+        case "waiting", "pending", "requested": return "Waiting"
+        default: return status.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+
+    var statusColor: Color {
+        if status == "completed" {
+            switch conclusion ?? "" {
+            case "success": return AppTheme.success
+            case "failure", "timed_out": return AppTheme.danger
+            case "cancelled", "skipped": return .secondary
+            default: return AppTheme.accent
+            }
+        }
+        if status == "in_progress" { return AppTheme.accent }
+        return AppTheme.warning
+    }
+}
