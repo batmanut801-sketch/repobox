@@ -1,0 +1,96 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: repobox-ipa-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build app
+        working-directory: RepoBox
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project RepoBox.xcodeproj \
+            -scheme RepoBox \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            MARKETING_VERSION="1.0.${{ github.run_number }}" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            TARGETED_DEVICE_FAMILY="1" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=NO \
+            build 2>&1 | tee xcodebuild.log | tail -80
+
+      - name: Show build result
+        if: always()
+        working-directory: RepoBox
+        run: |
+          grep -n -E "error:|BUILD FAILED|BUILD SUCCEEDED" xcodebuild.log | head -80 || echo "no matching lines"
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP="RepoBox/build/Build/Products/Release-iphoneos/RepoBox.app"
+          if [ ! -d "$APP" ]; then
+            echo "App not found at $APP"
+            exit 1
+          fi
+          rm -rf Payload RepoBox-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry RepoBox-unsigned.ipa Payload/
+          echo "Info.plist values:"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist"
+          echo "IPA contents:"
+          unzip -l RepoBox-unsigned.ipa | head -20
+          echo "Binary architecture:"
+          file "Payload/RepoBox.app/RepoBox"
+          lipo -archs "Payload/RepoBox.app/RepoBox" || true
+          echo "Code signature check (expect: not signed):"
+          if codesign -dv "Payload/RepoBox.app" 2>&1 | grep -q "not signed"; then
+            echo "unsigned"
+          else
+            codesign -dv "Payload/RepoBox.app" 2>&1 || true
+          fi
+          ls -lh RepoBox-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RepoBox-unsigned-ipa
+          path: RepoBox-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Publish release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ipa-${{ github.run_number }}"
+          gh release create "$TAG" RepoBox-unsigned.ipa \
+            --title "RepoBox $TAG" \
+            --notes "Unsigned RepoBox IPA (arm64, iOS 17+), version 1.0.${{ github.run_number }} (build ${{ github.run_number }}), from run ${{ github.run_id }}."
