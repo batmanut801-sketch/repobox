@@ -56,3 +56,7 @@ The IPA is unsigned and arm64. Sign it with your own certificate and provisionin
 - Deleting a repository needs the `delete_repo` scope on a classic token and admin rights on the repository. If the token lacks the scope or rights, GitHub replies 403 (or 404 for a private repository the token cannot see) and the app shows that message.
 - The Expo starter is heavier: the first workflow run downloads npm packages and CocoaPods, and it takes longer than the Swift starter.
 - There is no background refresh or push notification. Data loads when you open a screen or pull to refresh.
+
+## Support
+
+I'm here helping the community and would appreciate your help. Venmo me at <https://venmo.com/u/Frank-Contreras-80>

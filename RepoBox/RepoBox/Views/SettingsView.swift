@@ -85,6 +85,11 @@ struct SettingsView: View {
                     Text("The token is stored only in the iOS Keychain. Repository data stays in memory and is not saved to disk. The token is never written to logs.")
                         .foregroundStyle(.secondary)
                 }
+
+                Section("Support") {
+                    Text("I'm here helping the community and would appreciate your help.")
+                    Link("Venmo me at https://venmo.com/u/Frank-Contreras-80", destination: URL(string: "https://venmo.com/u/Frank-Contreras-80")!)
+                }
             }
             .navigationTitle("Settings")
         }
