@@ -36,10 +36,10 @@ struct CreateRepoView: View {
             Form {
                 if !app.hasToken {
                     Section {
-                        Label("Add your GitHub token in Settings before you create a repository.", systemImage: "key.fill")
+                        Label("Add a GitHub token in Tokens before you create a repository.", systemImage: "key.fill")
                             .foregroundStyle(.orange)
-                        Button("Open Settings") {
-                            selectedTab = .settings
+                        Button("Open Tokens") {
+                            selectedTab = .tokens
                         }
                     }
                 }

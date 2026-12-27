@@ -40,14 +40,9 @@ struct ReposView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: app.notice)
-        .task {
+        .task(id: app.activeTokenID) {
             if app.hasToken && !app.hasLoadedRepos {
                 await app.loadRepos()
-            }
-        }
-        .onChange(of: app.hasToken) { _, hasToken in
-            if hasToken && !app.hasLoadedRepos {
-                Task { await app.loadRepos() }
             }
         }
     }
@@ -58,10 +53,10 @@ struct ReposView: View {
             ContentUnavailableView {
                 Label("Add your GitHub token", systemImage: "key.fill")
             } description: {
-                Text("Open Settings and paste a classic token with the repo and workflow scopes.")
+                Text("Open Tokens to add a GitHub token. RepoBox shows you which token you need.")
             } actions: {
-                Button("Open Settings") {
-                    selectedTab = .settings
+                Button("Open Tokens") {
+                    selectedTab = .tokens
                 }
                 .buttonStyle(.borderedProminent)
             }

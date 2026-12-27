@@ -3,6 +3,7 @@ import SwiftUI
 enum AppTab: Hashable {
     case repos
     case create
+    case tokens
     case settings
 }
 
@@ -20,7 +21,11 @@ struct ContentView: View {
                 .tabItem { Label("Create", systemImage: "plus.circle") }
                 .tag(AppTab.create)
 
-            SettingsView()
+            TokensView()
+                .tabItem { Label("Tokens", systemImage: "key") }
+                .tag(AppTab.tokens)
+
+            SettingsView(selectedTab: $tab)
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(AppTab.settings)
         }
