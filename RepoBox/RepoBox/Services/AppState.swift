@@ -1,10 +1,12 @@
 import Foundation
 
 /// Holds the in-memory app state. Repository data is never cached on disk.
-/// The token lives in the Keychain and is only copied to memory for API calls.
+/// Tokens live in the Keychain. Only token names and dates are saved in UserDefaults.
 @MainActor
 final class AppState: ObservableObject {
     @Published var token: String = ""
+    @Published var tokens: [StoredToken] = []
+    @Published var activeTokenID: UUID?
     @Published var currentUser: GitHubUser?
     @Published var repos: [Repo] = []
     @Published var isLoadingRepos = false
@@ -13,46 +15,212 @@ final class AppState: ObservableObject {
     @Published var notice: String?
 
     private let keychain = KeychainStore()
+    private let tokensKey = "repobox.tokens.v1"
+    private let activeKey = "repobox.activeTokenID.v1"
 
     init() {
-        token = keychain.readToken() ?? ""
+        loadTokens()
     }
 
     var hasToken: Bool { !token.isEmpty }
+
+    var activeToken: StoredToken? {
+        tokens.first { $0.id == activeTokenID }
+    }
 
     var client: GitHubClient? {
         token.isEmpty ? nil : GitHubClient(token: token)
     }
 
-    func saveToken(_ raw: String) throws {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            try removeToken()
-            return
-        }
-        try keychain.saveToken(trimmed)
-        token = trimmed
+    // MARK: - Loading
+
+    private func account(for id: UUID) -> String {
+        "token-\(id.uuidString)"
     }
 
-    func removeToken() throws {
-        try keychain.deleteToken()
-        token = ""
-        currentUser = nil
-        repos = []
-        reposError = nil
-        hasLoadedRepos = false
-        notice = nil
+    private func loadTokens() {
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: tokensKey),
+           let saved = try? JSONDecoder().decode([StoredToken].self, from: data) {
+            tokens = saved
+        }
+
+        // Move the single token saved by older versions into the token list.
+        if tokens.isEmpty, let legacy = keychain.readToken(), !legacy.isEmpty {
+            let item = StoredToken(
+                id: UUID(),
+                name: "My token",
+                kind: TokenKind.detect(legacy),
+                scopes: [],
+                login: nil,
+                dateAdded: Date(),
+                expiresAt: nil,
+                lastChecked: nil,
+                lastError: nil
+            )
+            do {
+                try keychain.saveToken(legacy, account: account(for: item.id))
+                try? keychain.deleteToken()
+                tokens = [item]
+                activeTokenID = item.id
+                token = legacy
+                persistTokens()
+            } catch {
+                // Keep using the legacy token if the Keychain cannot save the new copy.
+                token = legacy
+            }
+            return
+        }
+
+        if let raw = defaults.string(forKey: activeKey),
+           let id = UUID(uuidString: raw),
+           tokens.contains(where: { $0.id == id }) {
+            activeTokenID = id
+        } else {
+            activeTokenID = tokens.first?.id
+        }
+        if let id = activeTokenID {
+            token = keychain.readToken(account: account(for: id)) ?? ""
+        }
+        if token.isEmpty {
+            activeTokenID = nil
+        }
+    }
+
+    private func persistTokens() {
+        let defaults = UserDefaults.standard
+        if let data = try? JSONEncoder().encode(tokens) {
+            defaults.set(data, forKey: tokensKey)
+        }
+        if let id = activeTokenID {
+            defaults.set(id.uuidString, forKey: activeKey)
+        } else {
+            defaults.removeObject(forKey: activeKey)
+        }
+    }
+
+    // MARK: - Token management
+
+    @discardableResult
+    func addToken(raw: String, name: String, makeActive: Bool) throws -> StoredToken {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw GitHubError.noToken }
+        let cleanName = cleanTokenName(name, fallback: "Token \(tokens.count + 1)")
+        let item = StoredToken(
+            id: UUID(),
+            name: cleanName,
+            kind: TokenKind.detect(trimmed),
+            scopes: [],
+            login: nil,
+            dateAdded: Date(),
+            expiresAt: nil,
+            lastChecked: nil,
+            lastError: nil
+        )
+        try keychain.saveToken(trimmed, account: account(for: item.id))
+        tokens.append(item)
+        if makeActive || activeTokenID == nil {
+            activeTokenID = item.id
+            token = trimmed
+            resetSession()
+        }
+        persistTokens()
+        return item
+    }
+
+    func renameToken(id: UUID, name: String) {
+        guard let index = tokens.firstIndex(where: { $0.id == id }) else { return }
+        tokens[index].name = cleanTokenName(name, fallback: tokens[index].name)
+        persistTokens()
+    }
+
+    func activateToken(id: UUID) throws {
+        guard tokens.contains(where: { $0.id == id }) else { return }
+        guard let raw = keychain.readToken(account: account(for: id)), !raw.isEmpty else {
+            throw GitHubError.noToken
+        }
+        if activeTokenID != id {
+            activeTokenID = id
+            token = raw
+            resetSession()
+            persistTokens()
+        }
+    }
+
+    func removeToken(id: UUID) throws {
+        guard let index = tokens.firstIndex(where: { $0.id == id }) else { return }
+        try keychain.deleteToken(account: account(for: id))
+        let wasActive = activeTokenID == id
+        tokens.remove(at: index)
+        if wasActive {
+            activeTokenID = tokens.first?.id
+            if let next = activeTokenID {
+                token = keychain.readToken(account: account(for: next)) ?? ""
+            } else {
+                token = ""
+            }
+            resetSession()
+        }
+        persistTokens()
+    }
+
+    /// Asks GitHub who the token belongs to and reads its scopes and expiry date from the reply headers.
+    func refreshToken(id: UUID) async throws {
+        guard tokens.contains(where: { $0.id == id }) else { return }
+        guard let raw = keychain.readToken(account: account(for: id)), !raw.isEmpty else {
+            throw GitHubError.noToken
+        }
+        do {
+            let info = try await GitHubClient(token: raw).inspectToken()
+            guard let index = tokens.firstIndex(where: { $0.id == id }) else { return }
+            tokens[index].kind = TokenKind.detect(raw)
+            tokens[index].login = info.user.login
+            tokens[index].scopes = info.scopes
+            tokens[index].expiresAt = info.expiresAt
+            tokens[index].lastChecked = Date()
+            tokens[index].lastError = nil
+            if activeTokenID == id {
+                currentUser = info.user
+            }
+            persistTokens()
+        } catch {
+            if let index = tokens.firstIndex(where: { $0.id == id }) {
+                tokens[index].lastChecked = Date()
+                tokens[index].lastError = error.localizedDescription
+                persistTokens()
+            }
+            throw error
+        }
+    }
+
+    func refreshAllTokens() async {
+        for item in tokens {
+            try? await refreshToken(id: item.id)
+        }
     }
 
     func testConnection(token raw: String) async throws -> GitHubUser {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw GitHubError.noToken }
-        let user = try await GitHubClient(token: trimmed).getAuthenticatedUser()
-        if trimmed == token {
-            currentUser = user
-        }
-        return user
+        let info = try await GitHubClient(token: trimmed).inspectToken()
+        return info.user
     }
+
+    private func cleanTokenName(_ name: String, fallback: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? fallback : String(trimmed.prefix(60))
+    }
+
+    private func resetSession() {
+        currentUser = nil
+        repos = []
+        reposError = nil
+        hasLoadedRepos = false
+        isLoadingRepos = false
+        notice = nil
+    }
+
+    // MARK: - Repositories
 
     func loadRepos() async {
         guard !isLoadingRepos else { return }
@@ -60,14 +228,22 @@ final class AppState: ObservableObject {
             reposError = GitHubError.noToken.errorDescription
             return
         }
+        let loadID = activeTokenID
         isLoadingRepos = true
         reposError = nil
-        defer { isLoadingRepos = false }
+        defer {
+            if loadID == activeTokenID {
+                isLoadingRepos = false
+            }
+        }
         do {
-            repos = try await client.repositories()
+            let list = try await client.repositories()
+            guard loadID == activeTokenID else { return }
+            repos = list
             hasLoadedRepos = true
         } catch is CancellationError {
         } catch {
+            guard loadID == activeTokenID else { return }
             reposError = error.localizedDescription
         }
     }

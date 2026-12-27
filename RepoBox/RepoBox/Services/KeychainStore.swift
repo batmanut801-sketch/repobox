@@ -13,12 +13,16 @@ enum KeychainError: LocalizedError {
     }
 }
 
-/// Stores the GitHub token only in the iOS Keychain. The token is never written to files or logs.
+/// Stores GitHub tokens only in the iOS Keychain. Tokens are never written to files or logs.
 struct KeychainStore {
     private let service = "com.webrap.repobox"
-    private let account = "github-token"
+    private let legacyAccount = "github-token"
 
     func readToken() -> String? {
+        readToken(account: legacyAccount)
+    }
+
+    func readToken(account: String) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -38,6 +42,10 @@ struct KeychainStore {
     }
 
     func saveToken(_ token: String) throws {
+        try saveToken(token, account: legacyAccount)
+    }
+
+    func saveToken(_ token: String, account: String) throws {
         let data = Data(token.utf8)
         let lookup: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -58,6 +66,10 @@ struct KeychainStore {
     }
 
     func deleteToken() throws {
+        try deleteToken(account: legacyAccount)
+    }
+
+    func deleteToken(account: String) throws {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,

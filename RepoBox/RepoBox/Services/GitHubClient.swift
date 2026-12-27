@@ -11,7 +11,7 @@ enum GitHubError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noToken:
-            return "Add a GitHub token in Settings first."
+            return "Add a GitHub token in Tokens first."
         case .network:
             return "Could not reach GitHub. Check your internet connection and try again."
         case .invalidResponse:
@@ -70,6 +70,46 @@ struct GitHubClient: Sendable {
 
     func getAuthenticatedUser() async throws -> GitHubUser {
         try await send(method: "GET", path: "/user")
+    }
+
+    /// Reads the login name, classic scopes, and expiry date from one GET /user request.
+    /// GitHub sends classic scopes in X-OAuth-Scopes and the expiry date in a response header.
+    /// Fine-grained tokens send no scopes header; GitHub does not report their permissions.
+    func inspectToken() async throws -> TokenInspection {
+        let request = try makeRequest(method: "GET", path: "/user", query: [], body: nil, accept: nil)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let error as URLError {
+            if error.code == .cancelled { throw CancellationError() }
+            throw GitHubError.network
+        }
+        guard let http = response as? HTTPURLResponse else {
+            throw GitHubError.invalidResponse
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            let message = (try? JSONDecoder().decode(APIErrorBody.self, from: data))?.message ?? ""
+            throw GitHubError.http(status: http.statusCode, message: message)
+        }
+        let user: GitHubUser
+        do {
+            user = try GitHubJSON.decoder().decode(GitHubUser.self, from: data)
+        } catch {
+            throw GitHubError.decoding
+        }
+        var scopes: [String] = []
+        if let rawScopes = http.value(forHTTPHeaderField: "X-OAuth-Scopes") {
+            scopes = rawScopes
+                .split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+        }
+        var expiresAt: Date?
+        if let rawExpiry = http.value(forHTTPHeaderField: "github-authentication-token-expiration") {
+            expiresAt = TokenDate.parseExpiration(rawExpiry)
+        }
+        return TokenInspection(user: user, scopes: scopes, expiresAt: expiresAt)
     }
 
     func repositories() async throws -> [Repo] {
