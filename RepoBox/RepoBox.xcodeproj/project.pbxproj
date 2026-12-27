@@ -20,6 +20,8 @@
 		B00000000000000000000011 /* RepoDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000011 /* RepoDetailView.swift */; };
 		B00000000000000000000012 /* CreateRepoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000012 /* CreateRepoView.swift */; };
 		B00000000000000000000013 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000013 /* SettingsView.swift */; };
+		B00000000000000000000014 /* TokensView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000014 /* TokensView.swift */; };
+		B00000000000000000000015 /* TokenCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000015 /* TokenCatalog.swift */; };
 		B00000000000000000000016 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000016 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -38,6 +40,8 @@
 		F00000000000000000000011 /* RepoDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RepoDetailView.swift; sourceTree = "<group>"; };
 		F00000000000000000000012 /* CreateRepoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateRepoView.swift; sourceTree = "<group>"; };
 		F00000000000000000000013 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		F00000000000000000000014 /* TokensView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TokensView.swift; sourceTree = "<group>"; };
+		F00000000000000000000015 /* TokenCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TokenCatalog.swift; sourceTree = "<group>"; };
 		F00000000000000000000016 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F00000000000000000000017 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -94,6 +98,7 @@
 			isa = PBXGroup;
 			children = (
 				F00000000000000000000002 /* Models.swift */,
+				F00000000000000000000015 /* TokenCatalog.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -119,6 +124,7 @@
 				F00000000000000000000011 /* RepoDetailView.swift */,
 				F00000000000000000000012 /* CreateRepoView.swift */,
 				F00000000000000000000013 /* SettingsView.swift */,
+				F00000000000000000000014 /* TokensView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -205,6 +211,8 @@
 				B00000000000000000000011 /* RepoDetailView.swift in Sources */,
 				B00000000000000000000012 /* CreateRepoView.swift in Sources */,
 				B00000000000000000000013 /* SettingsView.swift in Sources */,
+				B00000000000000000000014 /* TokensView.swift in Sources */,
+				B00000000000000000000015 /* TokenCatalog.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
