@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -90,7 +90,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="ipa-${{ github.run_number }}"
-          gh release create "$TAG" RepoBox-unsigned.ipa \
-            --title "RepoBox $TAG" \
-            --notes "Unsigned RepoBox IPA (arm64, iOS 17+), version 1.0.${{ github.run_number }} (build ${{ github.run_number }}), from run ${{ github.run_id }}."
+          VERSION="1.0.${{ github.run_number }}"
+          BUILD="${{ github.run_number }}"
+          TAG="$VERSION"
+          TITLE="RepoBox ${VERSION} (${BUILD}) (unsigned IPA)"
+          NOTES="Unsigned RepoBox IPA (arm64, iOS 17+), version ${VERSION} (build ${BUILD}), from run ${{ github.run_id }}."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" RepoBox-unsigned.ipa --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest
+          else
+            gh release create "$TAG" RepoBox-unsigned.ipa \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --latest
+          fi
