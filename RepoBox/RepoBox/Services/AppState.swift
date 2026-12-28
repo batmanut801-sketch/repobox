@@ -13,7 +13,10 @@ final class AppState: ObservableObject {
     @Published var reposError: String?
     @Published var hasLoadedRepos = false
     @Published var notice: String?
+    /// Repositories with an update request in progress. Each row shows its own spinner.
+    @Published private(set) var updatingRepoIDs: Set<Int> = []
 
+    private var repoUpdateCounts: [Int: Int] = [:]
     private let keychain = KeychainStore()
     private let tokensKey = "repobox.tokens.v1"
     private let activeKey = "repobox.activeTokenID.v1"
@@ -218,6 +221,27 @@ final class AppState: ObservableObject {
         hasLoadedRepos = false
         isLoadingRepos = false
         notice = nil
+        repoUpdateCounts = [:]
+        updatingRepoIDs = []
+    }
+
+    // MARK: - Per-repo update progress
+
+    /// Marks one repository as updating. Calls can overlap; the spinner stays until the last one ends.
+    func beginRepoUpdate(_ repoID: Int) {
+        repoUpdateCounts[repoID, default: 0] += 1
+        updatingRepoIDs.insert(repoID)
+    }
+
+    /// Clears the updating mark for one repository when its request finishes, succeeds, or fails.
+    func endRepoUpdate(_ repoID: Int) {
+        let remaining = (repoUpdateCounts[repoID] ?? 1) - 1
+        if remaining > 0 {
+            repoUpdateCounts[repoID] = remaining
+        } else {
+            repoUpdateCounts[repoID] = nil
+            updatingRepoIDs.remove(repoID)
+        }
     }
 
     // MARK: - Repositories
@@ -229,9 +253,16 @@ final class AppState: ObservableObject {
             return
         }
         let loadID = activeTokenID
+        let refreshingIDs = repos.map(\.id)
+        for id in refreshingIDs {
+            beginRepoUpdate(id)
+        }
         isLoadingRepos = true
         reposError = nil
         defer {
+            for id in refreshingIDs {
+                endRepoUpdate(id)
+            }
             if loadID == activeTokenID {
                 isLoadingRepos = false
             }
@@ -260,6 +291,8 @@ final class AppState: ObservableObject {
 
     func remove(repo: Repo) {
         repos.removeAll { $0.id == repo.id }
+        repoUpdateCounts[repo.id] = nil
+        updatingRepoIDs.remove(repo.id)
     }
 
     /// Shows a short message at the bottom of the Repositories screen, then clears it.
