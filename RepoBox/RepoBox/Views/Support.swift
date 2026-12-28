@@ -65,4 +65,18 @@ enum Format {
     static func date(_ date: Date) -> String {
         date.formatted(date: .abbreviated, time: .shortened)
     }
+
+    /// Short time span for workflow jobs and steps, for example 45s, 1m 18s, or 2h 5m.
+    static func duration(_ seconds: Int) -> String {
+        let total = max(0, seconds)
+        if total < 60 { return "\(total)s" }
+        let minutes = total / 60
+        let rest = total % 60
+        if minutes < 60 {
+            return rest == 0 ? "\(minutes)m" : "\(minutes)m \(rest)s"
+        }
+        let hours = minutes / 60
+        let restMinutes = minutes % 60
+        return restMinutes == 0 ? "\(hours)h" : "\(hours)h \(restMinutes)m"
+    }
 }

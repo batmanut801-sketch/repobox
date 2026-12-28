@@ -138,6 +138,15 @@ struct GitHubClient: Sendable {
         return response.workflowRuns
     }
 
+    func workflowJobs(owner: String, repo: String, runID: Int) async throws -> [WorkflowJob] {
+        let response: WorkflowJobsResponse = try await send(
+            method: "GET",
+            path: "/repos/\(segment(owner))/\(segment(repo))/actions/runs/\(runID)/jobs",
+            query: [URLQueryItem(name: "per_page", value: "100")]
+        )
+        return response.jobs
+    }
+
     func artifacts(owner: String, repo: String, runID: Int) async throws -> [Artifact] {
         let response: ArtifactsResponse = try await send(
             method: "GET",
