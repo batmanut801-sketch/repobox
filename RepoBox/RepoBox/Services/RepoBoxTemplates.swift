@@ -35,9 +35,9 @@ enum StarterTemplate: String, CaseIterable, Identifiable {
     var details: String {
         switch self {
         case .swiftUI:
-            return "A small SwiftUI app with a GitHub Actions workflow. It builds an unsigned arm64 IPA and publishes it as release ipa-<run_number> (file StarterApp-unsigned.ipa)."
+            return "A small SwiftUI app with a GitHub Actions workflow. It builds an unsigned arm64 IPA and publishes it as release 1.0.<run_number> (file StarterApp-unsigned.ipa)."
         case .expo:
-            return "A small Expo (React Native) app with a GitHub Actions workflow. It runs expo prebuild, builds an unsigned IPA, and publishes it as release ipa-<run_number> (file ExpoStarter-unsigned.ipa)."
+            return "A small Expo (React Native) app with a GitHub Actions workflow. It runs expo prebuild, builds an unsigned IPA, and publishes it as release 1.0.<run_number> (file ExpoStarter-unsigned.ipa)."
         }
     }
 
@@ -54,12 +54,12 @@ enum StarterTemplate: String, CaseIterable, Identifiable {
         TemplateFile(path: "README.md", content: #"""
         # Swift iOS starter
 
-        This repository was created with RepoBox. It has a small SwiftUI app and a GitHub Actions workflow that builds an unsigned arm64 IPA and publishes it as a release tagged `ipa-<run_number>` with the file `StarterApp-unsigned.ipa`.
+        This repository was created with RepoBox. It has a small SwiftUI app and a GitHub Actions workflow that builds an unsigned arm64 IPA and publishes it as a release tagged `1.0.<run_number>` with the file `StarterApp-unsigned.ipa`.
 
         ## Get an installable IPA
 
         1. Open the **Actions** tab and wait for **Build unsigned IPA** to finish (it starts on the first push to `main`).
-        2. Open **Releases** and download `StarterApp-unsigned.ipa` from `ipa-1`.
+        2. Open **Releases** and download `StarterApp-unsigned.ipa` from `1.0.1`.
         3. Sign the IPA with your own certificate and provisioning profile, then install it on your iPhone.
 
         You can also start a build by hand: **Actions > Build unsigned IPA > Run workflow**.
@@ -496,7 +496,7 @@ enum StarterTemplate: String, CaseIterable, Identifiable {
           contents: write
 
         concurrency:
-          group: starter-ipa-${{ github.ref }}
+          group: starter-build-${{ github.ref }}
           cancel-in-progress: false
 
         jobs:
@@ -544,7 +544,7 @@ enum StarterTemplate: String, CaseIterable, Identifiable {
                 env:
                   GH_TOKEN: ${{ github.token }}
                 run: |
-                  TAG="ipa-${{ github.run_number }}"
+                  TAG="1.0.${{ github.run_number }}"
                   gh release create "$TAG" StarterApp-unsigned.ipa \
                     --title "StarterApp $TAG" \
                     --notes "Unsigned StarterApp IPA (arm64, iOS 17+), version 1.0.${{ github.run_number }} (build ${{ github.run_number }})."
@@ -557,12 +557,12 @@ enum StarterTemplate: String, CaseIterable, Identifiable {
         TemplateFile(path: "README.md", content: #"""
         # Expo iOS starter
 
-        This repository was created with RepoBox. It has a small Expo (React Native) app and a GitHub Actions workflow that builds an unsigned arm64 IPA and publishes it as release `ipa-<run_number>` with the file `ExpoStarter-unsigned.ipa`.
+        This repository was created with RepoBox. It has a small Expo (React Native) app and a GitHub Actions workflow that builds an unsigned arm64 IPA and publishes it as release `1.0.<run_number>` with the file `ExpoStarter-unsigned.ipa`.
 
         ## Get an installable IPA
 
         1. Open the **Actions** tab and wait for **Build unsigned IPA (Expo)** to finish (it starts on the first push to `main`).
-        2. Open **Releases** and download `ExpoStarter-unsigned.ipa` from `ipa-1`.
+        2. Open **Releases** and download `ExpoStarter-unsigned.ipa` from `1.0.1`.
         3. Sign the IPA with your own certificate and provisioning profile, then install it on your iPhone.
 
         You can also start a build by hand: **Actions > Build unsigned IPA (Expo) > Run workflow**.
@@ -704,7 +704,7 @@ enum StarterTemplate: String, CaseIterable, Identifiable {
           contents: write
 
         concurrency:
-          group: expo-ipa-${{ github.ref }}
+          group: expo-build-${{ github.ref }}
           cancel-in-progress: false
 
         jobs:
@@ -764,7 +764,7 @@ enum StarterTemplate: String, CaseIterable, Identifiable {
                 env:
                   GH_TOKEN: ${{ github.token }}
                 run: |
-                  TAG="ipa-${{ github.run_number }}"
+                  TAG="1.0.${{ github.run_number }}"
                   gh release create "$TAG" ExpoStarter-unsigned.ipa \
                     --title "ExpoStarter $TAG" \
                     --notes "Unsigned ExpoStarter IPA (arm64), build ${{ github.run_number }}, from run ${{ github.run_id }}."

@@ -10,16 +10,16 @@ A native SwiftUI app for iPhone (iOS 17+) that talks to the GitHub REST API with
 ## What it does
 
 - **Repositories:** Lists your repositories in a searchable list with a Public/Private pill. Pull to refresh.
-- **Releases and files:** For a repository, the Releases tab shows every release newest first (for example `ipa-9`) with its short label (release name), date, and each file (asset) with its name, size, and date. For each file you can:
+- **Releases and files:** For a repository, the Releases tab shows every release newest first (for example `1.0.19`) with its short label (release name), date, and each file (asset) with its name, size, and date. For each file you can:
   - **Open:** opens the download link in Safari.
   - **Save:** downloads the file with your token, then opens the Files picker so you can save it to Downloads or On My iPhone.
   - **Copy Link:** copies the download link.
 - **Workflow runs (Actions):** The Actions tab shows recent workflow runs with status (Running, Queued, Success, Failed, and so on), branch, and date. Tap **Show jobs and steps** on a run to see each job and its steps, with a green check or red cross for the status and the time each step took (for example `1m 18s`, `45s`, `2s`). Pull down to refresh a run that is still going. For a finished run, tap **Show artifacts** to list its artifacts. You can save an artifact as a ZIP to the Files app or copy its API link.
 - **Visibility switch:** Each repository has one **Private repository** switch. A clear warning says that making a repository public shows all its files, releases, and commit history to everyone. Every change needs confirmation. The app sends `PATCH /repos/{owner}/{repo}` with `private: true` or `false` and shows the GitHub API error message if it fails.
 - **Delete repository:** At the bottom of the repository detail screen, **Delete this repository…** opens a confirmation sheet. It warns that the repository, its releases, files, and history go away and cannot be undone. The delete button stays disabled until you type the repository name. The app sends `DELETE /repos/{owner}/{repo}`. On success it removes the repository from the list and shows a short message; on failure it shows the GitHub API error (for example HTTP 403 when the token has no `delete_repo` scope, or HTTP 404).
-- **Create repository:** A form for name, description, Public/Private (default Public), and a starter template. The app calls `POST /user/repos`, then commits each starter file with the contents API (`PUT /repos/{owner}/{repo}/contents/{path}`). Each starter includes a GitHub Actions workflow with `workflow_dispatch` and `push` on `main`, so it is runnable at once. The first push publishes release `ipa-1` when the build passes.
-  - **Swift iOS app:** a small SwiftUI app with an Xcode project and a workflow that builds an unsigned arm64 IPA (`StarterApp-unsigned.ipa`) and publishes release `ipa-<run_number>`.
-  - **Expo app:** a small Expo (React Native) app with an iOS workflow that runs `npx expo prebuild --platform ios`, builds an unsigned IPA (`ExpoStarter-unsigned.ipa`), and publishes release `ipa-<run_number>`.
+- **Create repository:** A form for name, description, Public/Private (default Public), and a starter template. The app calls `POST /user/repos`, then commits each starter file with the contents API (`PUT /repos/{owner}/{repo}/contents/{path}`). Each starter includes a GitHub Actions workflow with `workflow_dispatch` and `push` on `main`, so it is runnable at once. The first push publishes release `1.0.1` when the build passes.
+  - **Swift iOS app:** a small SwiftUI app with an Xcode project and a workflow that builds an unsigned arm64 IPA (`StarterApp-unsigned.ipa`) and publishes release `1.0.<run_number>`.
+  - **Expo app:** a small Expo (React Native) app with an iOS workflow that runs `npx expo prebuild --platform ios`, builds an unsigned IPA (`ExpoStarter-unsigned.ipa`), and publishes release `1.0.<run_number>`.
 - **Tokens:** The Tokens tab lists the GitHub tokens saved in RepoBox. For each token it shows the name, the type (Classic, Fine-grained, or App/OAuth token), the scopes or permissions, the date you added it, the expiry date, and a plain-English list of what it can and cannot do (for example `repo: read and push code, private repos`, `delete_repo: delete repositories`, `workflow: edit GitHub Actions files`, `read:user: read your profile`). Tap a token to switch the active token, rename it, refresh its details from GitHub, or remove it from the app. RepoBox uses the active token for every action.
 - **Add a token:** The Add token sheet asks which job you need the token for and explains the scopes in plain words:
   - **All RepoBox jobs (recommended):** `repo`, `workflow`, `delete_repo`.
@@ -63,7 +63,7 @@ The workflow at `.github/workflows/build-ipa.yml` runs on push to `main` and on 
 1. Runs `xcodebuild` for the `RepoBox` scheme in Release for generic iOS with code signing disabled. Version is `1.0.<run_number>` and build is `<run_number>`.
 2. Copies `RepoBox.app` into `Payload/` and zips it as `RepoBox-unsigned.ipa`.
 3. Uploads the artifact `RepoBox-unsigned-ipa`.
-4. Publishes release tag `ipa-<run_number>` with the asset `RepoBox-unsigned.ipa`.
+4. Publishes release tag `1.0.<run_number>` with the asset `RepoBox-unsigned.ipa`.
 
 The IPA is unsigned and arm64. Sign it with your own certificate and provisioning profile before you install it.
 

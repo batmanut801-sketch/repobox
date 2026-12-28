@@ -104,7 +104,7 @@ struct CreateRepoView: View {
                             .foregroundStyle(.secondary)
                     }
                 } footer: {
-                    Text("RepoBox creates the repository, commits the starter files, and adds a workflow that builds an unsigned IPA and publishes release ipa-1 when it passes.")
+                    Text("RepoBox creates the repository, commits the starter files, and adds a workflow that builds an unsigned IPA and publishes release 1.0.<run_number> when it passes.")
                 }
 
                 if let errorMessage {
@@ -128,7 +128,7 @@ struct CreateRepoView: View {
                 }
                 Button("OK", role: .cancel) {}
             } message: { info in
-                Text("\(info.repo.fullName) is ready with the \(info.templateTitle) starter. The build workflow starts on push and publishes ipa-1 when it passes. Open the Actions tab to watch it.")
+                Text("\(info.repo.fullName) is ready with the \(info.templateTitle) starter. The build workflow starts on push and publishes release 1.0.<run_number> when it passes. Open the Actions tab to watch it.")
             }
         }
     }
