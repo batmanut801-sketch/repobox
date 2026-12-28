@@ -153,6 +153,55 @@ struct WorkflowRun: Decodable, Identifiable, Sendable {
     var isCompleted: Bool { status == "completed" }
 }
 
+struct WorkflowJobsResponse: Decodable, Sendable {
+    let totalCount: Int
+    let jobs: [WorkflowJob]
+
+    enum CodingKeys: String, CodingKey {
+        case totalCount = "total_count"
+        case jobs
+    }
+}
+
+struct WorkflowJob: Decodable, Identifiable, Sendable {
+    let id: Int
+    let runID: Int
+    let name: String
+    let status: String
+    let conclusion: String?
+    let startedAt: Date?
+    let completedAt: Date?
+    let htmlURL: String
+    let steps: [WorkflowStep]?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, status, conclusion, steps
+        case runID = "run_id"
+        case startedAt = "started_at"
+        case completedAt = "completed_at"
+        case htmlURL = "html_url"
+    }
+
+    var stepList: [WorkflowStep] { steps ?? [] }
+}
+
+struct WorkflowStep: Decodable, Identifiable, Sendable {
+    let number: Int
+    let name: String
+    let status: String
+    let conclusion: String?
+    let startedAt: Date?
+    let completedAt: Date?
+
+    enum CodingKeys: String, CodingKey {
+        case number, name, status, conclusion
+        case startedAt = "started_at"
+        case completedAt = "completed_at"
+    }
+
+    var id: Int { number }
+}
+
 struct ArtifactsResponse: Decodable, Sendable {
     let artifacts: [Artifact]
 }
