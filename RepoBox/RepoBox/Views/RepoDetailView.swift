@@ -685,6 +685,7 @@ struct RunCard: View {
     let run: WorkflowRun
 
     @State private var expanded = false
+    @State private var showJobs = false
     @State private var artifacts: [Artifact] = []
     @State private var didLoad = false
     @State private var isLoading = false
@@ -731,7 +732,22 @@ struct RunCard: View {
 
                 Divider()
 
+                Button {
+                    showJobs = true
+                } label: {
+                    HStack {
+                        Label("Show jobs and steps", systemImage: "list.bullet.rectangle")
+                            .font(.subheadline.weight(.medium))
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                    }
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(AppTheme.accent)
+
                 if run.isCompleted {
+                    Divider()
                     Button {
                         toggleExpanded()
                     } label: {
@@ -761,6 +777,10 @@ struct RunCard: View {
                 exportItem = nil
             }
             .ignoresSafeArea()
+        }
+        .sheet(isPresented: $showJobs) {
+            RunJobsView(owner: owner, repoName: repoName, run: run)
+                .environmentObject(app)
         }
         .alert("Could not finish", isPresented: alertPresented) {
             Button("OK", role: .cancel) { actionError = nil }
@@ -945,5 +965,340 @@ extension WorkflowRun {
         }
         if status == "in_progress" { return AppTheme.accent }
         return AppTheme.warning
+    }
+}
+
+// MARK: - Workflow jobs and steps
+
+enum WorkflowStatus {
+    static func text(status: String, conclusion: String?) -> String {
+        if status == "completed" {
+            switch conclusion ?? "" {
+            case "success": return "Success"
+            case "failure", "startup_failure": return "Failed"
+            case "cancelled": return "Cancelled"
+            case "skipped": return "Skipped"
+            case "timed_out": return "Timed out"
+            case "action_required": return "Action needed"
+            case "neutral": return "Neutral"
+            default: return "Completed"
+            }
+        }
+        switch status {
+        case "in_progress": return "Running"
+        case "queued": return "Queued"
+        case "waiting", "pending", "requested": return "Waiting"
+        default: return status.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+
+    static func color(status: String, conclusion: String?) -> Color {
+        if status == "completed" {
+            switch conclusion ?? "" {
+            case "success": return AppTheme.success
+            case "failure", "timed_out", "startup_failure": return AppTheme.danger
+            case "cancelled", "skipped", "neutral": return .secondary
+            default: return AppTheme.accent
+            }
+        }
+        if status == "in_progress" { return AppTheme.accent }
+        return AppTheme.warning
+    }
+
+    static func icon(status: String, conclusion: String?) -> String {
+        if status == "completed" {
+            switch conclusion ?? "" {
+            case "success": return "checkmark.circle.fill"
+            case "failure", "timed_out", "startup_failure": return "xmark.circle.fill"
+            case "cancelled", "skipped", "neutral": return "minus.circle.fill"
+            default: return "checkmark.circle.fill"
+            }
+        }
+        if status == "in_progress" { return "arrow.triangle.2.circlepath.circle.fill" }
+        return "clock.fill"
+    }
+
+    /// Time the job or step took, using GitHub's start and end times.
+    static func durationText(startedAt: Date?, completedAt: Date?, status: String) -> String? {
+        if let startedAt, let completedAt {
+            let seconds = max(0, Int(completedAt.timeIntervalSince(startedAt).rounded()))
+            return Format.duration(seconds)
+        }
+        switch status {
+        case "queued", "waiting", "pending", "requested": return "Waiting to start"
+        default: return nil
+        }
+    }
+}
+
+extension WorkflowJob {
+    var statusText: String { WorkflowStatus.text(status: status, conclusion: conclusion) }
+    var statusColor: Color { WorkflowStatus.color(status: status, conclusion: conclusion) }
+    var isRunning: Bool { status == "in_progress" }
+    var durationText: String? {
+        WorkflowStatus.durationText(startedAt: startedAt, completedAt: completedAt, status: status)
+    }
+}
+
+extension WorkflowStep {
+    var statusText: String { WorkflowStatus.text(status: status, conclusion: conclusion) }
+    var statusColor: Color { WorkflowStatus.color(status: status, conclusion: conclusion) }
+    var statusIcon: String { WorkflowStatus.icon(status: status, conclusion: conclusion) }
+    var isRunning: Bool { status == "in_progress" }
+    var durationText: String? {
+        WorkflowStatus.durationText(startedAt: startedAt, completedAt: completedAt, status: status)
+    }
+}
+
+/// Shows the jobs of one workflow run and every step in each job, with status and time.
+struct RunJobsView: View {
+    @EnvironmentObject private var app: AppState
+    @Environment(\.dismiss) private var dismiss
+    let owner: String
+    let repoName: String
+    let run: WorkflowRun
+
+    @State private var jobs: [WorkflowJob] = []
+    @State private var isLoading = false
+    @State private var errorMessage: String?
+    @State private var hasLoaded = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    runSummary
+                }
+
+                if isLoading && jobs.isEmpty {
+                    Section {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("Loading jobs…")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } else if let errorMessage, jobs.isEmpty {
+                    Section {
+                        ErrorBanner(message: errorMessage)
+                            .listRowBackground(Color.clear)
+                        Button("Try again") {
+                            Task { await loadJobs() }
+                        }
+                    }
+                } else if jobs.isEmpty {
+                    Section {
+                        ContentUnavailableView(
+                            "No jobs yet",
+                            systemImage: "hammer",
+                            description: Text("GitHub has not started a job for this run yet. Pull down to refresh.")
+                        )
+                    }
+                    .listRowBackground(Color.clear)
+                } else {
+                    if let errorMessage {
+                        Section {
+                            ErrorBanner(message: errorMessage)
+                                .listRowBackground(Color.clear)
+                        }
+                    }
+                    ForEach(jobs) { job in
+                        jobSection(job)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("Jobs and steps")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await loadJobs() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .disabled(isLoading)
+                    .accessibilityLabel("Refresh jobs from GitHub")
+                }
+            }
+            .refreshable {
+                await loadJobs()
+            }
+            .task {
+                if !hasLoaded {
+                    await loadJobs()
+                }
+            }
+        }
+    }
+
+    private var runSummary: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 8) {
+                Text("\(run.name ?? "Workflow") #\(run.runNumber)")
+                    .font(.headline)
+                Spacer(minLength: 8)
+                Pill(text: run.statusText, color: run.statusColor)
+            }
+            if let title = run.displayTitle, !title.isEmpty {
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            HStack(spacing: 10) {
+                if let branch = run.headBranch, !branch.isEmpty {
+                    Label(branch, systemImage: "arrow.triangle.branch")
+                }
+                Label(Format.date(run.createdAt), systemImage: "clock")
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            if let url = URL(string: run.htmlURL) {
+                Link(destination: url) {
+                    Label("Open run on GitHub", systemImage: "arrow.up.right.square")
+                        .font(.caption.weight(.medium))
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private func jobSection(_ job: WorkflowJob) -> some View {
+        let steps = job.stepList
+        Section {
+            if steps.isEmpty {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: WorkflowStatus.icon(status: job.status, conclusion: job.conclusion))
+                        .foregroundStyle(job.statusColor)
+                        .frame(width: 24)
+                    Text(emptyStepsText(job))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, 2)
+            } else {
+                ForEach(steps) { step in
+                    WorkflowStepRow(step: step)
+                }
+            }
+        } header: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(job.name)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                Spacer(minLength: 8)
+                Text(job.statusText)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(job.statusColor)
+            }
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 12) {
+                    if job.isRunning {
+                        HStack(spacing: 5) {
+                            ProgressView()
+                                .controlSize(.mini)
+                            Text("Running now")
+                        }
+                    } else if let duration = job.durationText {
+                        Label(duration, systemImage: "stopwatch")
+                    }
+                    if let started = job.startedAt {
+                        Label("Started \(Format.date(started))", systemImage: "clock")
+                    }
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                if let url = URL(string: job.htmlURL) {
+                    Link("Open job on GitHub", destination: url)
+                        .font(.caption.weight(.medium))
+                }
+            }
+        }
+    }
+
+    private func emptyStepsText(_ job: WorkflowJob) -> String {
+        if job.status == "queued" || job.status == "waiting" || job.status == "pending" || job.status == "requested" {
+            return "GitHub has not started this job yet. Steps show here when it starts. Pull down to refresh."
+        }
+        if job.isRunning {
+            return "GitHub has not listed the steps yet. Pull down to refresh."
+        }
+        return "GitHub did not list steps for this job."
+    }
+
+    @MainActor
+    private func loadJobs() async {
+        guard !isLoading else { return }
+        guard let client = app.client else {
+            errorMessage = GitHubError.noToken.errorDescription
+            return
+        }
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+        do {
+            jobs = try await client.workflowJobs(owner: owner, repo: repoName, runID: run.id)
+            hasLoaded = true
+        } catch is CancellationError {
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+struct WorkflowStepRow: View {
+    let step: WorkflowStep
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: step.statusIcon)
+                .font(.body)
+                .foregroundStyle(step.statusColor)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(step.name)
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+                if step.isRunning {
+                    HStack(spacing: 6) {
+                        ProgressView()
+                            .controlSize(.mini)
+                        Text("Running now")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } else if let duration = step.durationText {
+                    Text(duration)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if step.status == "completed", let name = step.conclusion, name != "success" {
+                    Text(step.statusText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private var accessibilityText: String {
+        var parts = [step.name, step.statusText]
+        if let duration = step.durationText {
+            parts.append(duration)
+        }
+        return parts.joined(separator: ", ")
     }
 }
