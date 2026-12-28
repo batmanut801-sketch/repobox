@@ -368,7 +368,11 @@ struct RepoDetailView: View {
         }
         visibilityBusy = true
         visibilityError = nil
-        defer { visibilityBusy = false }
+        app.beginRepoUpdate(repo.id)
+        defer {
+            visibilityBusy = false
+            app.endRepoUpdate(repo.id)
+        }
         do {
             let requested = isPrivate
             let updated = try await client.setPrivate(owner: repo.ownerLogin, repo: repo.name, isPrivate: requested)
