@@ -97,7 +97,7 @@ struct ReposView: View {
                         NavigationLink {
                             RepoDetailView(repo: repo)
                         } label: {
-                            RepoRow(repo: repo)
+                            RepoRow(repo: repo, isUpdating: app.updatingRepoIDs.contains(repo.id))
                         }
                     }
                 }
@@ -113,6 +113,7 @@ struct ReposView: View {
 
 struct RepoRow: View {
     let repo: Repo
+    let isUpdating: Bool
 
     private var tint: Color {
         repo.isPrivate ? AppTheme.warning : AppTheme.accent
@@ -120,11 +121,23 @@ struct RepoRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: repo.isPrivate ? "lock.fill" : "globe")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(tint)
-                .frame(width: 26, height: 26)
-                .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            HStack(spacing: 8) {
+                // Fixed-width slot: the spinner appears here without moving the icon or the text.
+                ZStack {
+                    if isUpdating {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(AppTheme.accent)
+                            .accessibilityLabel("Updating \(repo.name)")
+                    }
+                }
+                .frame(width: 16, height: 26)
+                Image(systemName: repo.isPrivate ? "lock.fill" : "globe")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 26, height: 26)
+                    .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(repo.name)
