@@ -67,6 +67,9 @@ struct Repo: Decodable, Identifiable, Hashable, Sendable {
     }
 
     var ownerLogin: String { owner.login }
+
+    /// The newest change date. RepoBox sorts the list by this date, newest first.
+    var sortDate: Date { max(updatedAt ?? .distantPast, pushedAt ?? .distantPast) }
 }
 
 struct ReleaseAsset: Decodable, Identifiable, Hashable, Sendable {

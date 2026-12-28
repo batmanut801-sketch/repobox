@@ -7,12 +7,14 @@ struct ReposView: View {
 
     private var filteredRepos: [Repo] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return app.repos }
-        return app.repos.filter { repo in
-            repo.name.localizedCaseInsensitiveContains(trimmed)
-                || repo.fullName.localizedCaseInsensitiveContains(trimmed)
-                || (repo.description ?? "").localizedCaseInsensitiveContains(trimmed)
-        }
+        let list = trimmed.isEmpty
+            ? app.repos
+            : app.repos.filter { repo in
+                repo.name.localizedCaseInsensitiveContains(trimmed)
+                    || repo.fullName.localizedCaseInsensitiveContains(trimmed)
+                    || (repo.description ?? "").localizedCaseInsensitiveContains(trimmed)
+            }
+        return list.sorted { $0.sortDate > $1.sortDate }
     }
 
     var body: some View {
@@ -152,8 +154,8 @@ struct RepoRow: View {
         if let language = repo.language, !language.isEmpty {
             parts.append(language)
         }
-        if let updated = repo.updatedAt ?? repo.pushedAt {
-            parts.append("Updated \(Format.date(updated))")
+        if repo.updatedAt != nil || repo.pushedAt != nil {
+            parts.append("Updated \(Format.date(repo.sortDate))")
         }
         return parts.joined(separator: " · ")
     }

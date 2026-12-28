@@ -239,7 +239,7 @@ final class AppState: ObservableObject {
         do {
             let list = try await client.repositories()
             guard loadID == activeTokenID else { return }
-            repos = list
+            repos = list.sorted { $0.sortDate > $1.sortDate }
             hasLoadedRepos = true
         } catch is CancellationError {
         } catch {
@@ -252,8 +252,9 @@ final class AppState: ObservableObject {
         if let index = repos.firstIndex(where: { $0.id == repo.id }) {
             repos[index] = repo
         } else {
-            repos.insert(repo, at: 0)
+            repos.append(repo)
         }
+        repos.sort { $0.sortDate > $1.sortDate }
         hasLoadedRepos = true
     }
 
