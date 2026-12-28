@@ -1,0 +1,47 @@
+name: Fix RepoBox version tags
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update files
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('README.md')
+          s = p.read_text()
+          s = s.replace('`ipa-9`', '`1.0.19`')
+          s = s.replace('release `ipa-1` when the build passes.', 'release `1.0.1` when the build passes.')
+          s = s.replace('release `ipa-<run_number>`', 'release `1.0.<run_number>`')
+          s = s.replace('Publishes release tag `ipa-<run_number>`', 'Publishes release tag `1.0.<run_number>`')
+          assert 'ipa-' not in s
+          p.write_text(s)
+          p = Path('RepoBox/RepoBox/Views/CreateRepoView.swift')
+          s = p.read_text()
+          s = s.replace('publishes release ipa-1 when it passes.', 'publishes release 1.0.<run_number> when it passes.')
+          s = s.replace('publishes ipa-1 when it passes.', 'publishes release 1.0.<run_number> when it passes.')
+          assert 'ipa-1' not in s
+          p.write_text(s)
+          p = Path('RepoBox/RepoBox/Services/RepoBoxTemplates.swift')
+          s = p.read_text()
+          s = s.replace('ipa-<run_number>', '1.0.<run_number>')
+          s = s.replace('`ipa-1`', '`1.0.1`')
+          old = 'TAG="ipa-$' + '{{ github.run_number }}"'
+          new = 'TAG="1.0.$' + '{{ github.run_number }}"'
+          assert s.count(old) == 2, s.count(old)
+          s = s.replace(old, new)
+          s = s.replace('group: starter-ipa-', 'group: starter-build-').replace('group: expo-ipa-', 'group: expo-build-')
+          assert 'ipa-' not in s
+          p.write_text(s)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Fix RepoBox version tags [skip ci]"
+            git push
+          fi
