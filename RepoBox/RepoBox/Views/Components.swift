@@ -7,7 +7,7 @@ enum AppTheme {
     static let accent = dynamic(dark: (0.80, 0.48, 0.24, 1), light: (0.68, 0.36, 0.16, 1))          // copper
     static let accentSecondary = dynamic(dark: (0.20, 0.58, 0.42, 1), light: (0.10, 0.46, 0.34, 1)) // jade
     static let jade = accentSecondary
-    static let rose = dynamic(dark: (0.92, 0.48, 0.56, 1), light: (0.72, 0.24, 0.34, 1))
+    static let rose = dynamic(dark: (0.80, 0.30, 0.38, 1), light: (0.72, 0.24, 0.34, 1))
     static let plum = dynamic(dark: (0.74, 0.54, 0.82, 1), light: (0.48, 0.28, 0.58, 1))
     static let gold = dynamic(dark: (0.93, 0.76, 0.42, 1), light: (0.66, 0.44, 0.10, 1))
     static let orange = dynamic(dark: (0.86, 0.48, 0.20, 1), light: (0.70, 0.38, 0.12, 1))
@@ -16,7 +16,7 @@ enum AppTheme {
     static let indigo = plum
     static let success = dynamic(dark: (0.19, 0.59, 0.42, 1), light: (0.10, 0.48, 0.34, 1))
     static let warning = dynamic(dark: (0.88, 0.60, 0.26, 1), light: (0.66, 0.42, 0.10, 1))
-    static let danger = dynamic(dark: (0.95, 0.45, 0.42, 1), light: (0.74, 0.22, 0.24, 1))
+    static let danger = dynamic(dark: (0.82, 0.30, 0.28, 1), light: (0.74, 0.22, 0.24, 1))
 
     // Text: soft warm off-white in dark mode and deep warm charcoal in light mode.
     // Secondary text is a readable warm gray, not glaring.
