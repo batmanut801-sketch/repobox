@@ -9,7 +9,7 @@ A native SwiftUI app for iPhone (iOS 17+) that talks to the GitHub REST API with
 
 ## What it does
 
-- **Look:** a deep charcoal background with a slight warm tint and soft warm off-white text. Related warm and jewel tones are used for accents: copper for buttons and spinners, jade for public items and success, amber for private items, rose for warnings and cancelled runs, plum and gold for Settings sections. It follows the phone light or dark mode, with soft warm off-white colors in light mode.
+- **Look:** a near-black charcoal background with a very faint warm tint and bright warm-white text. Related warm and jewel tones are used for accents: deeper copper for buttons and spinners, deeper jade for public items and success, deeper amber for private items, rose for warnings and cancelled runs, plum and gold for Settings sections. It follows the phone light or dark mode, with soft warm off-white colors in light mode.
 - **Repositories:** Lists your repositories in a searchable list with a Public/Private pill. Pull to refresh.
 - **Releases and files:** For a repository, the Releases tab shows every release newest first (for example `1.0.19`) with its short label (release name), date, and each file (asset) with its name, size, and date. For each file you can:
   - **Open:** opens the download link in Safari.
