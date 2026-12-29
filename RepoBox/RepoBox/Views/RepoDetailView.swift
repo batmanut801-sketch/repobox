@@ -78,7 +78,7 @@ struct RepoDetailView: View {
             .padding(.top, 8)
             .padding(.bottom, 32)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(AppBackground())
         .navigationTitle(repo.name)
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
@@ -190,7 +190,7 @@ struct RepoDetailView: View {
                     }
                 }
                 Spacer(minLength: 8)
-                Pill(text: repo.isPrivate ? "Private" : "Public", color: repo.isPrivate ? .orange : .green)
+                Pill(text: repo.isPrivate ? "Private" : "Public", color: repo.isPrivate ? AppTheme.orange : AppTheme.teal)
             }
 
             HStack(spacing: 14) {
@@ -234,7 +234,7 @@ struct RepoDetailView: View {
             } else {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: repo.isPrivate ? "exclamationmark.triangle.fill" : "eye.fill")
-                        .foregroundStyle(repo.isPrivate ? Color.orange : Color.secondary)
+                        .foregroundStyle(repo.isPrivate ? AppTheme.warning : AppTheme.accentSecondary)
                         .font(.caption)
                     Text(repo.isPrivate
                          ? "Making this repository public shows all its files, releases, and commit history to everyone."
@@ -263,6 +263,7 @@ struct RepoDetailView: View {
                     Label("Delete this repository…", systemImage: "trash")
                 }
                 .buttonStyle(.bordered)
+                .tint(AppTheme.danger)
             }
         }
     }
@@ -349,6 +350,7 @@ struct RepoDetailView: View {
                             )
                         }
                         .buttonStyle(.bordered)
+                        .tint(AppTheme.danger)
                         .disabled(isBulkDeleting || deletingRunID != nil)
                     }
                 }
@@ -664,7 +666,7 @@ struct DeleteRepoSheet: View {
                 Section {
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(AppTheme.danger)
                         VStack(alignment: .leading, spacing: 6) {
                             Text("This cannot be undone.")
                                 .font(.headline)
@@ -675,6 +677,7 @@ struct DeleteRepoSheet: View {
                         }
                     }
                 }
+                .appRowBackground()
 
                 Section("Confirm") {
                     Text("To enable the delete button, type the repository name: \(repo.name)")
@@ -698,6 +701,7 @@ struct DeleteRepoSheet: View {
                     }
                     .disabled(!canDelete)
                 }
+                .appRowBackground()
 
                 if let errorMessage {
                     Section("GitHub error") {
@@ -706,6 +710,7 @@ struct DeleteRepoSheet: View {
                     .listRowBackground(Color.clear)
                 }
             }
+            .appScreenBackground()
             .navigationTitle("Delete repository")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -756,7 +761,8 @@ struct ReleaseCard: View {
                         .font(.caption.monospaced().weight(.semibold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(AppTheme.accent.opacity(0.14), in: Capsule())
+                        .background(AppTheme.accent.opacity(0.20), in: Capsule())
+                        .overlay(Capsule().strokeBorder(AppTheme.accent.opacity(0.45), lineWidth: 1))
                         .foregroundStyle(AppTheme.accent)
                 }
 
@@ -999,6 +1005,7 @@ struct RunCard: View {
                     Task { await loadArtifacts(force: true) }
                 }
                 .font(.footnote)
+                .tint(AppTheme.accent)
             }
         } else if artifacts.isEmpty {
             Text("This run has no artifacts.")
@@ -1146,7 +1153,8 @@ extension WorkflowRun {
             switch conclusion ?? "" {
             case "success": return AppTheme.success
             case "failure", "timed_out", "startup_failure": return AppTheme.danger
-            case "cancelled", "skipped": return .secondary
+            case "cancelled": return AppTheme.pink
+            case "skipped": return .secondary
             default: return AppTheme.accent
             }
         }
@@ -1184,7 +1192,8 @@ enum WorkflowStatus {
             switch conclusion ?? "" {
             case "success": return AppTheme.success
             case "failure", "timed_out", "startup_failure": return AppTheme.danger
-            case "cancelled", "skipped", "neutral": return .secondary
+            case "cancelled": return AppTheme.pink
+            case "skipped", "neutral": return .secondary
             default: return AppTheme.accent
             }
         }
@@ -1256,16 +1265,19 @@ struct RunJobsView: View {
                 Section {
                     runSummary
                 }
+                .appRowBackground()
 
                 if isLoading && jobs.isEmpty {
                     Section {
                         HStack(spacing: 10) {
                             ProgressView()
+                                .tint(AppTheme.accent)
                             Text("Loading jobs…")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    .appRowBackground()
                 } else if let errorMessage, jobs.isEmpty {
                     Section {
                         ErrorBanner(message: errorMessage)
@@ -1296,6 +1308,9 @@ struct RunJobsView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(AppBackground())
+            .listRowSeparatorTint(AppTheme.separator)
             .navigationTitle("Jobs and steps")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1410,6 +1425,7 @@ struct RunJobsView: View {
                 }
             }
         }
+        .appRowBackground()
     }
 
     private func emptyStepsText(_ job: WorkflowJob) -> String {
