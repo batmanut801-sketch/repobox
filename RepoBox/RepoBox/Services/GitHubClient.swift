@@ -181,6 +181,14 @@ struct GitHubClient: Sendable {
         )
     }
 
+    /// Deletes one workflow run. GitHub replies with 204 No Content on success.
+    func deleteWorkflowRun(owner: String, repo: String, runID: Int) async throws {
+        _ = try await sendData(
+            method: "DELETE",
+            path: "/repos/\(segment(owner))/\(segment(repo))/actions/runs/\(runID)"
+        )
+    }
+
     func createRepository(name: String, details: String?, isPrivate: Bool) async throws -> Repo {
         struct Body: Encodable {
             let name: String
