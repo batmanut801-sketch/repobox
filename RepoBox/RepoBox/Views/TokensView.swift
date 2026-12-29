@@ -4,9 +4,9 @@ extension TokenKind {
     var tint: Color {
         switch self {
         case .classic: return AppTheme.accent
-        case .fineGrained: return .purple
-        case .other: return .teal
-        case .unknown: return .orange
+        case .fineGrained: return AppTheme.pink
+        case .other: return AppTheme.teal
+        case .unknown: return AppTheme.orange
         }
     }
 }
@@ -22,9 +22,9 @@ extension AbilityState {
 
     var color: Color {
         switch self {
-        case .yes: return .green
-        case .no: return .red
-        case .unknown: return .orange
+        case .yes: return AppTheme.success
+        case .no: return AppTheme.danger
+        case .unknown: return AppTheme.warning
         }
     }
 }
@@ -81,12 +81,13 @@ struct TokensView: View {
                     Section {
                         Label {
                             Text(message)
-                                .foregroundStyle(messageIsError ? Color.red : Color.green)
+                                .foregroundStyle(messageIsError ? AppTheme.danger : AppTheme.success)
                         } icon: {
                             Image(systemName: messageIsError ? "xmark.octagon.fill" : "checkmark.circle.fill")
-                                .foregroundStyle(messageIsError ? Color.red : Color.green)
+                                .foregroundStyle(messageIsError ? AppTheme.danger : AppTheme.success)
                         }
                     }
+                    .appRowBackground()
                 }
 
                 if app.tokens.isEmpty {
@@ -121,6 +122,7 @@ struct TokensView: View {
                     } footer: {
                         Text("The active token has an Active pill. Tap a token to switch it, rename it, refresh it, or remove it from the app.")
                     }
+                    .appRowBackground()
                 }
 
                 Section("Add a token") {
@@ -134,6 +136,7 @@ struct TokensView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .appRowBackground()
 
                 Section("Good to know") {
                     Text("GitHub does not let apps list your tokens or create a classic token for you. This screen shows only the tokens you saved in RepoBox.")
@@ -149,8 +152,12 @@ struct TokensView: View {
                     }
                     .font(.subheadline)
                 }
+                .appRowBackground()
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(AppBackground())
+            .listRowSeparatorTint(AppTheme.separator)
             .navigationTitle("Tokens")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -212,8 +219,12 @@ struct TokenRow: View {
                 .foregroundStyle(isActive ? AppTheme.accent : Color.secondary)
                 .frame(width: 26, height: 26)
                 .background(
-                    (isActive ? AppTheme.accent : Color.secondary).opacity(0.14),
+                    (isActive ? AppTheme.accent : Color.secondary).opacity(isActive ? 0.22 : 0.12),
                     in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder((isActive ? AppTheme.accent : Color.secondary).opacity(isActive ? 0.45 : 0.0), lineWidth: 1)
                 )
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
@@ -221,7 +232,7 @@ struct TokenRow: View {
                         .font(.headline)
                         .lineLimit(1)
                     if isActive {
-                        Pill(text: "Active", color: .green)
+                        Pill(text: "Active", color: AppTheme.success)
                     }
                 }
                 HStack(spacing: 6) {
@@ -229,6 +240,7 @@ struct TokenRow: View {
                     if isRefreshing {
                         ProgressView()
                             .controlSize(.mini)
+                            .tint(AppTheme.accent)
                     }
                 }
                 Text(TokenDisplay.scopeLine(token))
@@ -327,7 +339,7 @@ struct TokenDetailView: View {
                     Text(token.name)
                         .font(.headline)
                     if isActive {
-                        Pill(text: "Active", color: .green)
+                        Pill(text: "Active", color: AppTheme.success)
                     }
                     Pill(text: token.kind.title, color: token.kind.tint)
                 }
@@ -355,11 +367,12 @@ struct TokenDetailView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .appRowBackground()
 
             Section {
                 if isActive {
                     Label("This is the active token. RepoBox uses it for every action.", systemImage: "checkmark.seal.fill")
-                        .foregroundStyle(.green)
+                        .foregroundStyle(AppTheme.success)
                 } else {
                     Button {
                         activate()
@@ -373,6 +386,7 @@ struct TokenDetailView: View {
                     Text("Repositories, releases, and create or delete actions use this token after you switch. Data reloads with the new token.")
                 }
             }
+            .appRowBackground()
 
             if let lastError = token.lastError {
                 Section("Last check") {
@@ -384,12 +398,14 @@ struct TokenDetailView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                .appRowBackground()
             }
 
             scopeSection(token)
             abilitySection(token)
             manageSection(token)
         }
+        .appScreenBackground()
     }
 
     @ViewBuilder
@@ -443,6 +459,7 @@ struct TokenDetailView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .appRowBackground()
     }
 
     @ViewBuilder
@@ -466,6 +483,7 @@ struct TokenDetailView: View {
                 .padding(.vertical, 2)
             }
         }
+        .appRowBackground()
     }
 
     @ViewBuilder
@@ -500,6 +518,7 @@ struct TokenDetailView: View {
                 Label("GitHub token settings", systemImage: "arrow.up.right.square")
             }
         }
+        .appRowBackground()
     }
 
     @MainActor
@@ -573,7 +592,7 @@ struct CreateTokenView: View {
                                             .font(.subheadline.weight(.semibold))
                                             .multilineTextAlignment(.leading)
                                         if item.recommended {
-                                            Pill(text: "Recommended", color: .green)
+                                            Pill(text: "Recommended", color: AppTheme.success)
                                         }
                                     }
                                     Text(item.summary)
@@ -592,6 +611,7 @@ struct CreateTokenView: View {
                         .foregroundStyle(.primary)
                     }
                 }
+                .appRowBackground()
 
                 Section("Why this token") {
                     Text(job.why)
@@ -608,6 +628,7 @@ struct CreateTokenView: View {
                         }
                     }
                 }
+                .appRowBackground()
 
                 Section("Create the token on GitHub") {
                     Text("RepoBox cannot create a classic token for you. GitHub does not allow apps to do that. Tap the link below: the GitHub page opens with the name and scopes already filled in.")
@@ -633,6 +654,7 @@ struct CreateTokenView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .appRowBackground()
 
                 Section {
                     SecureField("Paste token (ghp_… or github_pat_…)", text: $tokenField)
@@ -660,6 +682,7 @@ struct CreateTokenView: View {
                 } footer: {
                     Text("RepoBox checks the token with GitHub before it saves it. The token is stored only in the Keychain and is never shown again.")
                 }
+                .appRowBackground()
 
                 if let errorMessage {
                     Section {
@@ -668,6 +691,7 @@ struct CreateTokenView: View {
                     .listRowBackground(Color.clear)
                 }
             }
+            .appScreenBackground()
             .navigationTitle("Add token")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
