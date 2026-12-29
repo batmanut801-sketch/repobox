@@ -93,7 +93,7 @@ struct ReposView: View {
                 }
                 if filteredRepos.isEmpty {
                     Text("No repositories match “\(query)” .")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AppTheme.textSecondary)
                         .listRowBackground(AppTheme.card)
                 } else {
                     ForEach(filteredRepos) { repo in
@@ -152,19 +152,20 @@ struct RepoRow: View {
                 HStack(spacing: 6) {
                     Text(repo.name)
                         .font(.headline)
+                        .foregroundStyle(AppTheme.text)
                         .lineLimit(1)
                     Pill(text: repo.isPrivate ? "Private" : "Public", color: repo.isPrivate ? AppTheme.orange : AppTheme.teal)
                 }
                 if let description = repo.description, !description.isEmpty {
                     Text(description)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AppTheme.textSecondary)
                         .lineLimit(2)
                 }
                 if !subtitle.isEmpty {
                     Text(subtitle)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AppTheme.textSecondary)
                         .lineLimit(1)
                 }
             }
