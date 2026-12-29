@@ -20,6 +20,7 @@ struct ReposView: View {
     var body: some View {
         NavigationStack {
             content
+                .background(AppBackground())
                 .navigationTitle("Repositories")
                 .toolbar {
                     if app.hasToken {
@@ -64,6 +65,7 @@ struct ReposView: View {
             }
         } else if app.repos.isEmpty && app.isLoadingRepos && !app.hasLoadedRepos {
             ProgressView("Loading repositories…")
+                .tint(AppTheme.accent)
         } else if app.repos.isEmpty, let error = app.reposError, !app.hasLoadedRepos {
             ScrollView {
                 VStack(spacing: 14) {
@@ -92,6 +94,7 @@ struct ReposView: View {
                 if filteredRepos.isEmpty {
                     Text("No repositories match “\(query)” .")
                         .foregroundStyle(.secondary)
+                        .listRowBackground(AppTheme.card)
                 } else {
                     ForEach(filteredRepos) { repo in
                         NavigationLink {
@@ -99,10 +102,13 @@ struct ReposView: View {
                         } label: {
                             RepoRow(repo: repo, isUpdating: app.updatingRepoIDs.contains(repo.id))
                         }
+                        .listRowBackground(AppTheme.card)
                     }
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .listRowSeparatorTint(AppTheme.separator)
             .searchable(text: $query, prompt: "Search repositories")
             .refreshable {
                 await app.loadRepos()
@@ -116,7 +122,7 @@ struct RepoRow: View {
     let isUpdating: Bool
 
     private var tint: Color {
-        repo.isPrivate ? AppTheme.warning : AppTheme.accent
+        repo.isPrivate ? AppTheme.orange : AppTheme.accentSecondary
     }
 
     var body: some View {
@@ -136,14 +142,18 @@ struct RepoRow: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(tint)
                     .frame(width: 26, height: 26)
-                    .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .background(tint.opacity(0.22), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(tint.opacity(0.45), lineWidth: 1)
+                    )
             }
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(repo.name)
                         .font(.headline)
                         .lineLimit(1)
-                    Pill(text: repo.isPrivate ? "Private" : "Public", color: repo.isPrivate ? .orange : .green)
+                    Pill(text: repo.isPrivate ? "Private" : "Public", color: repo.isPrivate ? AppTheme.orange : AppTheme.teal)
                 }
                 if let description = repo.description, !description.isEmpty {
                     Text(description)
