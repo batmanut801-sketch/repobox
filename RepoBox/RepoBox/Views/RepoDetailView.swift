@@ -24,6 +24,11 @@ struct RepoDetailView: View {
 
     @State private var showDeleteSheet = false
 
+    @State private var pendingRunDelete: PendingRunDelete?
+    @State private var deletingRunID: Int?
+    @State private var isBulkDeleting = false
+    @State private var bulkDeleteProgress: String?
+
     @State private var safariItem: SafariItem?
     @State private var exportItem: ExportItem?
     @State private var busyReleaseAssetID: Int?
@@ -33,6 +38,11 @@ struct RepoDetailView: View {
         case releases = "Releases"
         case actions = "Actions"
         var id: String { rawValue }
+    }
+
+    private enum PendingRunDelete {
+        case single(WorkflowRun)
+        case all([WorkflowRun])
     }
 
     init(repo: Repo) {
@@ -119,6 +129,30 @@ struct RepoDetailView: View {
             Button("OK", role: .cancel) { actionError = nil }
         } message: {
             Text(actionError ?? "")
+        }
+        .confirmationDialog(
+            runDeleteTitle,
+            isPresented: runDeletePresented,
+            titleVisibility: .visible,
+            presenting: pendingRunDelete
+        ) { target in
+            switch target {
+            case .single(let run):
+                Button("Delete run", role: .destructive) {
+                    pendingRunDelete = nil
+                    Task { await deleteRun(run) }
+                }
+            case .all(let targets):
+                Button("Delete \(targets.count) \(targets.count == 1 ? "run" : "runs")", role: .destructive) {
+                    pendingRunDelete = nil
+                    Task { await deleteFailedRuns(targets) }
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                pendingRunDelete = nil
+            }
+        } message: { target in
+            Text(runDeleteMessage(for: target))
         }
         .sheet(isPresented: $showDeleteSheet) {
             DeleteRepoSheet(repo: repo) {
@@ -289,10 +323,51 @@ struct RepoDetailView: View {
             if let error = runsError {
                 ErrorBanner(message: error)
             }
+            if !deletableRuns.isEmpty {
+                Card {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Clean up failed and cancelled runs", systemImage: "trash")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Only failed and cancelled runs can be deleted. Running, queued, and successful runs stay.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let bulkDeleteProgress {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                Text(bulkDeleteProgress)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Button(role: .destructive) {
+                            pendingRunDelete = .all(deletableRuns)
+                        } label: {
+                            Label(
+                                "Delete \(deletableRuns.count) failed/cancelled \(deletableRuns.count == 1 ? "run" : "runs")…",
+                                systemImage: "trash"
+                            )
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(isBulkDeleting || deletingRunID != nil)
+                    }
+                }
+            }
             ForEach(runs) { run in
-                RunCard(owner: repo.ownerLogin, repoName: repo.name, run: run)
+                let deleteAction: (() -> Void)? = run.canDelete ? { pendingRunDelete = .single(run) } : nil
+                RunCard(
+                    owner: repo.ownerLogin,
+                    repoName: repo.name,
+                    run: run,
+                    isDeleting: deletingRunID == run.id || (isBulkDeleting && run.canDelete),
+                    onDelete: deleteAction
+                )
             }
         }
+    }
+
+    private var deletableRuns: [WorkflowRun] {
+        runs.filter { $0.canDelete }
     }
 
     private func loadingCard(_ text: String) -> some View {
@@ -331,6 +406,30 @@ struct RepoDetailView: View {
             get: { actionError != nil },
             set: { if !$0 { actionError = nil } }
         )
+    }
+
+    private var runDeletePresented: Binding<Bool> {
+        Binding(
+            get: { pendingRunDelete != nil },
+            set: { if !$0 { pendingRunDelete = nil } }
+        )
+    }
+
+    private var runDeleteTitle: String {
+        if case .some(.all(let targets)) = pendingRunDelete {
+            return targets.count == 1 ? "Delete this failed or cancelled run?" : "Delete \(targets.count) failed and cancelled runs?"
+        }
+        return "Delete this run?"
+    }
+
+    private func runDeleteMessage(for target: PendingRunDelete) -> String {
+        switch target {
+        case .single(let run):
+            let name = "\(run.name ?? "Workflow") #\(run.runNumber)"
+            return "This deletes the \(run.statusText.lowercased()) run \(name) from \(repo.name), with its logs and artifacts. This cannot be undone."
+        case .all(let targets):
+            return "This deletes \(targets.count) failed or cancelled \(targets.count == 1 ? "run" : "runs") from \(repo.name), with their logs and artifacts. Running, queued, and successful runs are not touched. This cannot be undone."
+        }
     }
 
     private var confirmTitle: String {
@@ -426,6 +525,69 @@ struct RepoDetailView: View {
         } catch is CancellationError {
         } catch {
             runsError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func deleteRun(_ run: WorkflowRun) async {
+        guard run.canDelete else { return }
+        guard deletingRunID == nil, !isBulkDeleting else { return }
+        guard let client = app.client else {
+            actionError = GitHubError.noToken.errorDescription
+            return
+        }
+        deletingRunID = run.id
+        app.beginRepoUpdate(repo.id)
+        defer {
+            deletingRunID = nil
+            app.endRepoUpdate(repo.id)
+        }
+        do {
+            try await client.deleteWorkflowRun(owner: repo.ownerLogin, repo: repo.name, runID: run.id)
+            runs.removeAll { $0.id == run.id }
+            showToast("Deleted run #\(run.runNumber).")
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func deleteFailedRuns(_ targets: [WorkflowRun]) async {
+        let deletable = targets.filter { $0.canDelete }
+        guard !deletable.isEmpty else { return }
+        guard deletingRunID == nil, !isBulkDeleting else { return }
+        guard let client = app.client else {
+            actionError = GitHubError.noToken.errorDescription
+            return
+        }
+        isBulkDeleting = true
+        bulkDeleteProgress = "Deleting 1 of \(deletable.count)…"
+        app.beginRepoUpdate(repo.id)
+        defer {
+            isBulkDeleting = false
+            bulkDeleteProgress = nil
+            app.endRepoUpdate(repo.id)
+        }
+        var deleted = 0
+        var failures: [String] = []
+        for run in deletable {
+            bulkDeleteProgress = "Deleting \(deleted + failures.count + 1) of \(deletable.count)…"
+            if Task.isCancelled { break }
+            do {
+                try await client.deleteWorkflowRun(owner: repo.ownerLogin, repo: repo.name, runID: run.id)
+                runs.removeAll { $0.id == run.id }
+                deleted += 1
+            } catch is CancellationError {
+                break
+            } catch {
+                failures.append("#\(run.runNumber): \(error.localizedDescription)")
+            }
+        }
+        if failures.isEmpty {
+            showToast(deleted == 1 ? "Deleted 1 run." : "Deleted \(deleted) runs.")
+        } else {
+            let summary = "Deleted \(deleted) of \(deletable.count) runs. \(failures.count) could not be deleted."
+            actionError = ([summary] + failures).joined(separator: "\n")
         }
     }
 
@@ -528,7 +690,7 @@ struct DeleteRepoSheet: View {
                         HStack(spacing: 8) {
                             if isDeleting {
                                 ProgressView()
-                                Text("Deleting…")
+                                Text("Deleting……")
                             } else {
                                 Label("Delete repository permanently", systemImage: "trash")
                             }
@@ -687,6 +849,8 @@ struct RunCard: View {
     let owner: String
     let repoName: String
     let run: WorkflowRun
+    let isDeleting: Bool
+    let onDelete: (() -> Void)?
 
     @State private var expanded = false
     @State private var showJobs = false
@@ -773,6 +937,25 @@ struct RunCard: View {
                     Text("Artifacts appear here when this run finishes.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+
+                if let onDelete, run.canDelete {
+                    Divider()
+                    Button(role: .destructive) {
+                        onDelete()
+                    } label: {
+                        if isDeleting {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                Text("Deleting run…")
+                            }
+                        } else {
+                            Label("Delete this run…", systemImage: "trash")
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.subheadline.weight(.medium))
+                    .disabled(isDeleting)
                 }
             }
         }
@@ -941,7 +1124,7 @@ extension WorkflowRun {
         if status == "completed" {
             switch conclusion ?? "" {
             case "success": return "Success"
-            case "failure": return "Failed"
+            case "failure", "startup_failure": return "Failed"
             case "cancelled": return "Cancelled"
             case "skipped": return "Skipped"
             case "timed_out": return "Timed out"
@@ -962,7 +1145,7 @@ extension WorkflowRun {
         if status == "completed" {
             switch conclusion ?? "" {
             case "success": return AppTheme.success
-            case "failure", "timed_out": return AppTheme.danger
+            case "failure", "timed_out", "startup_failure": return AppTheme.danger
             case "cancelled", "skipped": return .secondary
             default: return AppTheme.accent
             }
