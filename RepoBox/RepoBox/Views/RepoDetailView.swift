@@ -690,7 +690,7 @@ struct DeleteRepoSheet: View {
                         HStack(spacing: 8) {
                             if isDeleting {
                                 ProgressView()
-                                Text("Deleting……")
+                                Text("Deleting…")
                             } else {
                                 Label("Delete repository permanently", systemImage: "trash")
                             }
