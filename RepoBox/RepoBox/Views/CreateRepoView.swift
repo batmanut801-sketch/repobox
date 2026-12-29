@@ -6,6 +6,45 @@ struct CreatedRepo: Identifiable {
     let templateTitle: String
 }
 
+enum RepoTemplateChoice: Hashable {
+    case starter(StarterTemplate)
+    case blank
+
+    static var all: [RepoTemplateChoice] {
+        StarterTemplate.allCases.map { .starter($0) } + [.blank]
+    }
+
+    var title: String {
+        switch self {
+        case .starter(let starter): return starter.title
+        case .blank: return "Blank template"
+        }
+    }
+
+    var shortName: String {
+        switch self {
+        case .starter(let starter): return starter.shortName
+        case .blank: return "Blank template"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .starter(let starter): return starter.systemImage
+        case .blank: return "doc.text"
+        }
+    }
+
+    var details: String {
+        switch self {
+        case .starter(let starter):
+            return starter.details
+        case .blank:
+            return "Adds only a blank workflow (.github/workflows/blank.yml) and a blank-template.txt file in the subfolder you choose. Use it to set up where your files go."
+        }
+    }
+}
+
 struct CreateRepoView: View {
     @EnvironmentObject private var app: AppState
     @Binding var selectedTab: AppTab
@@ -14,7 +53,8 @@ struct CreateRepoView: View {
     @State private var name = ""
     @State private var details = ""
     @State private var isPrivate = false
-    @State private var template: StarterTemplate = .swiftUI
+    @State private var template: RepoTemplateChoice = .starter(.swiftUI)
+    @State private var subfolder = ""
     @State private var isCreating = false
     @State private var progressText: String?
     @State private var errorMessage: String?
@@ -22,6 +62,18 @@ struct CreateRepoView: View {
 
     private var trimmedName: String {
         name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Optional subfolder for the files. Keeps only safe path parts.
+    private var cleanSubfolder: String {
+        subfolder
+            .split(separator: "/")
+            .map { part in
+                part.trimmingCharacters(in: .whitespacesAndNewlines)
+                    .filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == "." || $0 == " " }
+            }
+            .filter { !$0.isEmpty && $0 != "." && $0 != ".." }
+            .joined(separator: "/")
     }
 
     private var createdPresented: Binding<Bool> {
@@ -75,11 +127,21 @@ struct CreateRepoView: View {
 
                 Section("Starter template") {
                     Picker("Template", selection: $template) {
-                        ForEach(StarterTemplate.allCases) { item in
+                        ForEach(RepoTemplateChoice.all, id: \.self) { item in
                             Label(item.title, systemImage: item.systemImage).tag(item)
                         }
                     }
                     Text(template.details)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .appRowBackground()
+
+                Section("Subfolder") {
+                    TextField("Subfolder (optional, for example MyApp)", text: $subfolder)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Text("Files go in this subfolder so you know where to upload them. Leave empty to put files at the top of the repository. The workflow file always goes in .github/workflows so GitHub Actions runs it.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -108,7 +170,7 @@ struct CreateRepoView: View {
                             .foregroundStyle(.secondary)
                     }
                 } footer: {
-                    Text("RepoBox creates the repository, commits the starter files, and adds a workflow that builds an unsigned IPA and publishes release 1.0.<run_number> when it passes.")
+                    Text("RepoBox creates the repository and commits the selected files. The Swift and Expo starters add a workflow that builds an unsigned IPA and publishes release 1.0.<run_number> when it passes.")
                 }
                 .appRowBackground()
 
@@ -134,7 +196,7 @@ struct CreateRepoView: View {
                 }
                 Button("OK", role: .cancel) {}
             } message: { info in
-                Text("\(info.repo.fullName) is ready with the \(info.templateTitle) starter. The build workflow starts on push and publishes release 1.0.<run_number> when it passes. Open the Actions tab to watch it.")
+                Text("\(info.repo.fullName) is ready with the \(info.templateTitle) starter. Open the repository or the Actions tab to see the files.")
             }
         }
     }
@@ -150,6 +212,7 @@ struct CreateRepoView: View {
         }
         let cleanDetails = details.trimmingCharacters(in: .whitespacesAndNewlines)
         let chosenTemplate = template
+        let folder = cleanSubfolder
         isCreating = true
         errorMessage = nil
         progressText = "Creating repository…"
@@ -167,7 +230,7 @@ struct CreateRepoView: View {
                 )
                 app.upsert(repo: repo)
 
-                let files = chosenTemplate.files
+                let files = templateFiles(for: chosenTemplate, folder: folder)
                 for (index, file) in files.enumerated() {
                     progressText = "Committing file \(index + 1) of \(files.count): \(file.path)"
                     try await client.putFile(
@@ -182,10 +245,73 @@ struct CreateRepoView: View {
 
                 name = ""
                 details = ""
+                subfolder = ""
                 created = CreatedRepo(repo: repo, templateTitle: chosenTemplate.title)
             } catch {
                 errorMessage = error.localizedDescription
             }
         }
+    }
+
+    /// Builds the file list for the chosen template and subfolder.
+    /// Starter files go in the subfolder when one is set. The workflow stays in .github/workflows
+    /// at the top of the repository, with its paths updated to the subfolder.
+    private func templateFiles(for choice: RepoTemplateChoice, folder: String) -> [TemplateFile] {
+        let prefix = folder.isEmpty ? "" : folder + "/"
+        switch choice {
+        case .blank:
+            let whereText = folder.isEmpty ? "the repository" : "the folder \(folder)"
+            return [
+                TemplateFile(path: ".github/workflows/blank.yml", content: """
+                name: Blank workflow
+
+                on:
+                  workflow_dispatch:
+
+                jobs:
+                  blank:
+                    runs-on: ubuntu-latest
+                    steps:
+                      - uses: actions/checkout@v4
+                      - name: Blank step
+                        run: echo "Upload your files in \(whereText). Edit this workflow to add your build steps."
+                """),
+                TemplateFile(path: prefix + "blank-template.txt", content: """
+                Upload your files in this folder.
+                Delete this file when you are done.
+                """)
+            ]
+        case .starter(let starter):
+            return starter.files.map { file in
+                guard !folder.isEmpty else { return file }
+                if file.path.hasPrefix(".github/") {
+                    return TemplateFile(path: file.path, content: adjustedWorkflow(file.content, starter: starter, prefix: prefix))
+                }
+                var content = file.content
+                switch starter {
+                case .swiftUI:
+                    content = content.replacingOccurrences(of: "`StarterApp/", with: "`\(prefix)StarterApp/")
+                case .expo:
+                    content = content
+                        .replacingOccurrences(of: "`App.tsx`", with: "`\(prefix)App.tsx`")
+                        .replacingOccurrences(of: "`app.json`", with: "`\(prefix)app.json`")
+                        .replacingOccurrences(of: "`package.json`", with: "`\(prefix)package.json`")
+                }
+                return TemplateFile(path: prefix + file.path, content: content)
+            }
+        }
+    }
+
+    private func adjustedWorkflow(_ content: String, starter: StarterTemplate, prefix: String) -> String {
+        var text = content
+        switch starter {
+        case .swiftUI:
+            text = text.replacingOccurrences(of: "working-directory: StarterApp", with: "working-directory: \(prefix)StarterApp")
+            text = text.replacingOccurrences(of: "APP=\"StarterApp/build/", with: "APP=\"\(prefix)StarterApp/build/")
+        case .expo:
+            text = text.replacingOccurrences(of: "working-directory: ios", with: "working-directory: \(prefix)ios")
+            text = text.replacingOccurrences(of: "APP=\"ios/build/", with: "APP=\"\(prefix)ios/build/")
+        }
+        return text
     }
 }
