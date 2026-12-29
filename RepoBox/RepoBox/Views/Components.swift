@@ -4,38 +4,38 @@ import UIKit
 enum AppTheme {
     // Related jewel and warm tones. No blue. Each color has a lighter value for dark mode
     // and a deeper value for light mode so text stays easy to read in both.
-    static let accent = dynamic(dark: (0.88, 0.58, 0.32, 1), light: (0.68, 0.36, 0.16, 1))          // copper
-    static let accentSecondary = dynamic(dark: (0.36, 0.76, 0.58, 1), light: (0.12, 0.52, 0.38, 1)) // jade
+    static let accent = dynamic(dark: (0.80, 0.48, 0.24, 1), light: (0.68, 0.36, 0.16, 1))          // copper
+    static let accentSecondary = dynamic(dark: (0.20, 0.58, 0.42, 1), light: (0.10, 0.46, 0.34, 1)) // jade
     static let jade = accentSecondary
     static let rose = dynamic(dark: (0.92, 0.48, 0.56, 1), light: (0.72, 0.24, 0.34, 1))
     static let plum = dynamic(dark: (0.74, 0.54, 0.82, 1), light: (0.48, 0.28, 0.58, 1))
     static let gold = dynamic(dark: (0.93, 0.76, 0.42, 1), light: (0.66, 0.44, 0.10, 1))
-    static let orange = dynamic(dark: (0.93, 0.62, 0.32, 1), light: (0.70, 0.38, 0.12, 1))
-    static let teal = dynamic(dark: (0.30, 0.72, 0.58, 1), light: (0.10, 0.50, 0.40, 1))
+    static let orange = dynamic(dark: (0.86, 0.48, 0.20, 1), light: (0.70, 0.38, 0.12, 1))
+    static let teal = dynamic(dark: (0.17, 0.56, 0.46, 1), light: (0.09, 0.45, 0.36, 1))
     static let pink = rose
     static let indigo = plum
-    static let success = dynamic(dark: (0.34, 0.74, 0.54, 1), light: (0.12, 0.54, 0.38, 1))
-    static let warning = dynamic(dark: (0.93, 0.70, 0.36, 1), light: (0.66, 0.42, 0.10, 1))
+    static let success = dynamic(dark: (0.19, 0.59, 0.42, 1), light: (0.10, 0.48, 0.34, 1))
+    static let warning = dynamic(dark: (0.88, 0.60, 0.26, 1), light: (0.66, 0.42, 0.10, 1))
     static let danger = dynamic(dark: (0.95, 0.45, 0.42, 1), light: (0.74, 0.22, 0.24, 1))
 
     // Text: soft warm off-white in dark mode and deep warm charcoal in light mode.
     // Secondary text is a readable warm gray, not glaring.
-    static let text = dynamic(dark: (0.92, 0.90, 0.86, 1), light: (0.13, 0.12, 0.11, 1))
-    static let textSecondary = dynamic(dark: (0.70, 0.67, 0.63, 1), light: (0.38, 0.36, 0.34, 1))
+    static let text = dynamic(dark: (0.985, 0.980, 0.970, 1), light: (0.13, 0.12, 0.11, 1))
+    static let textSecondary = dynamic(dark: (0.76, 0.74, 0.71, 1), light: (0.38, 0.36, 0.34, 1))
 
     // Screen and card colors. Dark mode is deep charcoal with a slight warm tint.
     // Light mode is a warm off-white.
-    static let backgroundTop = dynamic(dark: (0.105, 0.095, 0.105, 1), light: (0.975, 0.965, 0.955, 1))
-    static let backgroundBottom = dynamic(dark: (0.045, 0.041, 0.048, 1), light: (0.945, 0.930, 0.920, 1))
-    static let glowWarm = dynamic(dark: (0.72, 0.45, 0.20, 0.10), light: (0.72, 0.48, 0.22, 0.08))
-    static let glowPlum = dynamic(dark: (0.55, 0.32, 0.52, 0.08), light: (0.55, 0.36, 0.50, 0.06))
-    static let card = dynamic(dark: (0.140, 0.128, 0.140, 1), light: (1.00, 1.00, 1.00, 1))
-    static let cardTop = dynamic(dark: (0.165, 0.150, 0.162, 1), light: (1.00, 1.00, 0.995, 1))
-    static let cardBottom = dynamic(dark: (0.115, 0.105, 0.117, 1), light: (0.975, 0.968, 0.960, 1))
+    static let backgroundTop = dynamic(dark: (0.058, 0.052, 0.058, 1), light: (0.975, 0.965, 0.955, 1))
+    static let backgroundBottom = dynamic(dark: (0.020, 0.018, 0.021, 1), light: (0.945, 0.930, 0.920, 1))
+    static let glowWarm = dynamic(dark: (0.72, 0.45, 0.20, 0.055), light: (0.72, 0.48, 0.22, 0.08))
+    static let glowPlum = dynamic(dark: (0.55, 0.32, 0.52, 0.045), light: (0.55, 0.36, 0.50, 0.06))
+    static let card = dynamic(dark: (0.095, 0.088, 0.096, 1), light: (1.00, 1.00, 1.00, 1))
+    static let cardTop = dynamic(dark: (0.118, 0.108, 0.119, 1), light: (1.00, 1.00, 0.995, 1))
+    static let cardBottom = dynamic(dark: (0.074, 0.068, 0.076, 1), light: (0.975, 0.968, 0.960, 1))
     static let cardBorder = dynamic(dark: (0.66, 0.52, 0.38, 0.30), light: (0.62, 0.50, 0.38, 0.30))
-    static let cardGlow = dynamic(dark: (0.45, 0.30, 0.16, 0.22), light: (0.40, 0.30, 0.22, 0.14))
+    static let cardGlow = dynamic(dark: (0.45, 0.30, 0.16, 0.18), light: (0.40, 0.30, 0.22, 0.14))
     static let separator = dynamic(dark: (0.50, 0.45, 0.40, 0.30), light: (0.74, 0.70, 0.66, 0.45))
-    static let tabBar = dynamic(dark: (0.070, 0.064, 0.070, 1), light: (0.980, 0.974, 0.968, 1))
+    static let tabBar = dynamic(dark: (0.042, 0.038, 0.043, 1), light: (0.980, 0.974, 0.968, 1))
 
     static func dynamic(
         dark: (CGFloat, CGFloat, CGFloat, CGFloat),
