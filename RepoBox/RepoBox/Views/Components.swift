@@ -2,29 +2,40 @@ import SwiftUI
 import UIKit
 
 enum AppTheme {
-    // Vivid accents work on both light and dark backgrounds.
-    static let accent = Color(red: 0.55, green: 0.36, blue: 0.96)
-    static let accentSecondary = Color(red: 0.12, green: 0.68, blue: 0.94)
-    static let teal = Color(red: 0.08, green: 0.76, blue: 0.68)
-    static let orange = Color(red: 1.00, green: 0.56, blue: 0.20)
-    static let pink = Color(red: 0.96, green: 0.32, blue: 0.62)
-    static let indigo = Color(red: 0.38, green: 0.44, blue: 1.00)
-    static let success = Color(red: 0.16, green: 0.78, blue: 0.50)
-    static let warning = Color(red: 1.00, green: 0.62, blue: 0.20)
-    static let danger = Color(red: 1.00, green: 0.34, blue: 0.42)
+    // Related jewel and warm tones. No blue. Each color has a lighter value for dark mode
+    // and a deeper value for light mode so text stays easy to read in both.
+    static let accent = dynamic(dark: (0.88, 0.58, 0.32, 1), light: (0.68, 0.36, 0.16, 1))          // copper
+    static let accentSecondary = dynamic(dark: (0.36, 0.76, 0.58, 1), light: (0.12, 0.52, 0.38, 1)) // jade
+    static let jade = accentSecondary
+    static let rose = dynamic(dark: (0.92, 0.48, 0.56, 1), light: (0.72, 0.24, 0.34, 1))
+    static let plum = dynamic(dark: (0.74, 0.54, 0.82, 1), light: (0.48, 0.28, 0.58, 1))
+    static let gold = dynamic(dark: (0.93, 0.76, 0.42, 1), light: (0.66, 0.44, 0.10, 1))
+    static let orange = dynamic(dark: (0.93, 0.62, 0.32, 1), light: (0.70, 0.38, 0.12, 1))
+    static let teal = dynamic(dark: (0.30, 0.72, 0.58, 1), light: (0.10, 0.50, 0.40, 1))
+    static let pink = rose
+    static let indigo = plum
+    static let success = dynamic(dark: (0.34, 0.74, 0.54, 1), light: (0.12, 0.54, 0.38, 1))
+    static let warning = dynamic(dark: (0.93, 0.70, 0.36, 1), light: (0.66, 0.42, 0.10, 1))
+    static let danger = dynamic(dark: (0.95, 0.45, 0.42, 1), light: (0.74, 0.22, 0.24, 1))
 
-    // Screen and card colors. Dark mode uses deep navy and indigo. Light mode uses soft lavender.
-    static let backgroundTop = dynamic(dark: (0.09, 0.09, 0.27, 1), light: (0.92, 0.94, 1.00, 1))
-    static let backgroundBottom = dynamic(dark: (0.03, 0.04, 0.12, 1), light: (0.98, 0.94, 1.00, 1))
-    static let glowPurple = dynamic(dark: (0.48, 0.22, 0.98, 0.50), light: (0.55, 0.40, 1.00, 0.22))
-    static let glowCyan = dynamic(dark: (0.06, 0.60, 0.95, 0.38), light: (0.15, 0.70, 0.95, 0.16))
-    static let card = dynamic(dark: (0.13, 0.14, 0.32, 1), light: (1.00, 1.00, 1.00, 1))
-    static let cardTop = dynamic(dark: (0.16, 0.16, 0.38, 1), light: (1.00, 1.00, 1.00, 1))
-    static let cardBottom = dynamic(dark: (0.10, 0.11, 0.27, 1), light: (0.97, 0.97, 1.00, 1))
-    static let cardBorder = dynamic(dark: (0.55, 0.46, 1.00, 0.50), light: (0.62, 0.56, 0.98, 0.35))
-    static let cardGlow = dynamic(dark: (0.30, 0.18, 0.80, 0.45), light: (0.50, 0.40, 0.98, 0.12))
-    static let separator = dynamic(dark: (0.40, 0.38, 0.80, 0.35), light: (0.70, 0.68, 0.95, 0.40))
-    static let tabBar = dynamic(dark: (0.06, 0.07, 0.19, 1), light: (0.97, 0.97, 1.00, 1))
+    // Text: soft warm off-white in dark mode and deep warm charcoal in light mode.
+    // Secondary text is a readable warm gray, not glaring.
+    static let text = dynamic(dark: (0.92, 0.90, 0.86, 1), light: (0.13, 0.12, 0.11, 1))
+    static let textSecondary = dynamic(dark: (0.70, 0.67, 0.63, 1), light: (0.38, 0.36, 0.34, 1))
+
+    // Screen and card colors. Dark mode is deep charcoal with a slight warm tint.
+    // Light mode is a warm off-white.
+    static let backgroundTop = dynamic(dark: (0.105, 0.095, 0.105, 1), light: (0.975, 0.965, 0.955, 1))
+    static let backgroundBottom = dynamic(dark: (0.045, 0.041, 0.048, 1), light: (0.945, 0.930, 0.920, 1))
+    static let glowWarm = dynamic(dark: (0.72, 0.45, 0.20, 0.10), light: (0.72, 0.48, 0.22, 0.08))
+    static let glowPlum = dynamic(dark: (0.55, 0.32, 0.52, 0.08), light: (0.55, 0.36, 0.50, 0.06))
+    static let card = dynamic(dark: (0.140, 0.128, 0.140, 1), light: (1.00, 1.00, 1.00, 1))
+    static let cardTop = dynamic(dark: (0.165, 0.150, 0.162, 1), light: (1.00, 1.00, 0.995, 1))
+    static let cardBottom = dynamic(dark: (0.115, 0.105, 0.117, 1), light: (0.975, 0.968, 0.960, 1))
+    static let cardBorder = dynamic(dark: (0.66, 0.52, 0.38, 0.30), light: (0.62, 0.50, 0.38, 0.30))
+    static let cardGlow = dynamic(dark: (0.45, 0.30, 0.16, 0.22), light: (0.40, 0.30, 0.22, 0.14))
+    static let separator = dynamic(dark: (0.50, 0.45, 0.40, 0.30), light: (0.74, 0.70, 0.66, 0.45))
+    static let tabBar = dynamic(dark: (0.070, 0.064, 0.070, 1), light: (0.980, 0.974, 0.968, 1))
 
     static func dynamic(
         dark: (CGFloat, CGFloat, CGFloat, CGFloat),
@@ -37,7 +48,7 @@ enum AppTheme {
     }
 }
 
-/// Deep navy and indigo gradient with soft purple and cyan glows. It follows the phone light or dark mode.
+/// Deep charcoal gradient with a very soft warm and plum glow. It follows the phone light or dark mode.
 struct AppBackground: View {
     var body: some View {
         ZStack {
@@ -47,13 +58,13 @@ struct AppBackground: View {
                 endPoint: .bottomTrailing
             )
             RadialGradient(
-                colors: [AppTheme.glowPurple, .clear],
+                colors: [AppTheme.glowWarm, .clear],
                 center: .topTrailing,
                 startRadius: 20,
                 endRadius: 460
             )
             RadialGradient(
-                colors: [AppTheme.glowCyan, .clear],
+                colors: [AppTheme.glowPlum, .clear],
                 center: .bottomLeading,
                 startRadius: 20,
                 endRadius: 520
@@ -102,7 +113,7 @@ struct Card<Content: View>: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(
                     LinearGradient(
-                        colors: [AppTheme.cardBorder, AppTheme.accentSecondary.opacity(0.30)],
+                        colors: [AppTheme.cardBorder, AppTheme.accent.opacity(0.24)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
@@ -139,7 +150,7 @@ struct ErrorBanner: View {
                 .foregroundStyle(AppTheme.danger)
             Text(message)
                 .font(.footnote)
-                .foregroundStyle(.primary)
+                .foregroundStyle(AppTheme.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
