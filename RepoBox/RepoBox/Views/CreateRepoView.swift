@@ -37,11 +37,12 @@ struct CreateRepoView: View {
                 if !app.hasToken {
                     Section {
                         Label("Add a GitHub token in Tokens before you create a repository.", systemImage: "key.fill")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(AppTheme.warning)
                         Button("Open Tokens") {
                             selectedTab = .tokens
                         }
                     }
+                    .appRowBackground()
                 }
 
                 Section("Repository") {
@@ -51,6 +52,7 @@ struct CreateRepoView: View {
                     TextField("Description (optional)", text: $details, axis: .vertical)
                         .lineLimit(2...4)
                 }
+                .appRowBackground()
 
                 Section("Visibility") {
                     Picker("Visibility", selection: $isPrivate) {
@@ -69,6 +71,7 @@ struct CreateRepoView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                .appRowBackground()
 
                 Section("Starter template") {
                     Picker("Template", selection: $template) {
@@ -80,6 +83,7 @@ struct CreateRepoView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                .appRowBackground()
 
                 Section {
                     Button {
@@ -106,6 +110,7 @@ struct CreateRepoView: View {
                 } footer: {
                     Text("RepoBox creates the repository, commits the starter files, and adds a workflow that builds an unsigned IPA and publishes release 1.0.<run_number> when it passes.")
                 }
+                .appRowBackground()
 
                 if let errorMessage {
                     Section {
@@ -114,6 +119,7 @@ struct CreateRepoView: View {
                     .listRowBackground(Color.clear)
                 }
             }
+            .appScreenBackground()
             .navigationTitle("Create repository")
             .alert("Repository created", isPresented: createdPresented, presenting: created) { info in
                 Button("Open Actions") {
