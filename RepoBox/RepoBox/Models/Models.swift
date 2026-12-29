@@ -154,6 +154,18 @@ struct WorkflowRun: Decodable, Identifiable, Sendable {
     }
 
     var isCompleted: Bool { status == "completed" }
+
+    /// True only for completed runs that failed or were cancelled. Only those runs may be deleted.
+    /// Running, queued, waiting, and successful runs are never deletable.
+    var canDelete: Bool {
+        guard status == "completed" else { return false }
+        switch conclusion ?? "" {
+        case "failure", "cancelled", "timed_out", "startup_failure":
+            return true
+        default:
+            return false
+        }
+    }
 }
 
 struct WorkflowJobsResponse: Decodable, Sendable {
