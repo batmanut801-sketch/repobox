@@ -22,7 +22,7 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     } else {
                         Label("No token saved yet.", systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(AppTheme.warning)
                     }
                     Button {
                         selectedTab = .tokens
@@ -30,17 +30,21 @@ struct SettingsView: View {
                         Label("Manage tokens", systemImage: "key.fill")
                     }
                 }
+                .appRowBackground()
 
                 Section("Privacy") {
                     Text("Tokens are stored only in the iOS Keychain. Token names and dates stay on this phone. Repository data stays in memory and is not saved to disk. Tokens are never written to logs.")
                         .foregroundStyle(.secondary)
                 }
+                .appRowBackground()
 
                 Section("Support") {
                     Text("I'm here helping the community and would appreciate your help.")
                     Link("Venmo me at https://venmo.com/u/Frank-Contreras-80", destination: URL(string: "https://venmo.com/u/Frank-Contreras-80")!)
                 }
+                .appRowBackground()
             }
+            .appScreenBackground()
             .navigationTitle("Settings")
         }
     }
