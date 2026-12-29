@@ -29,5 +29,7 @@ struct ContentView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(AppTab.settings)
         }
+        .toolbarBackground(AppTheme.tabBar, for: .tabBar)
+        .toolbarBackground(.visible, for: .tabBar)
     }
 }
