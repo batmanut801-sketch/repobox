@@ -108,6 +108,20 @@ struct RepoDetailView: View {
     }
 
     var body: some View {
+        detailConfirmations(
+            detailRunDialogs(
+                detailBranchDialogs(
+                    detailEditors(
+                        detailBranchSheets(
+                            detailSheets(lifecycleScreen)
+                        )
+                    )
+                )
+            )
+        )
+    }
+
+    private var scrollContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 headerCard
@@ -118,6 +132,7 @@ struct RepoDetailView: View {
                 issuesCard
                 labelsCard
                 contributorsCard
+                activityCard
                 pullRequestsCard
                 variablesCard
                 visibilityCard
@@ -148,280 +163,308 @@ struct RepoDetailView: View {
             .padding(.top, 8)
             .padding(.bottom, 32)
         }
-        .background(AppBackground())
-        .navigationTitle(repo.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Edit") {
-                    showEditSheet = true
-                }
-                .accessibilityLabel("Edit repository details")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Task {
-                        await refreshCurrentTab()
+    }
+
+    private var lifecycleScreen: some View {
+        scrollContent
+            .background(AppBackground())
+            .navigationTitle(repo.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Edit") {
+                        showEditSheet = true
                     }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
+                    .accessibilityLabel("Edit repository details")
                 }
-                .disabled(isRefreshingCurrentTab)
-                .accessibilityLabel("Refresh from GitHub")
-            }
-        }
-        .refreshable {
-            await refreshCurrentTab()
-        }
-        .task {
-            if !hasLoadedReleases {
-                await loadReleases()
-            }
-            await loadStarState()
-            await loadTopics()
-        }
-        .onChange(of: tab) { _, newValue in
-            switch newValue {
-            case .releases:
-                break
-            case .actions:
-                if !hasLoadedRuns && !isLoadingRuns {
-                    Task { await loadRuns() }
-                }
-                if !hasLoadedWorkflows && !isLoadingWorkflows {
-                    Task { await loadWorkflows() }
-                }
-            case .branches:
-                if !hasLoadedBranches && !isLoadingBranches {
-                    Task { await loadBranches(reset: true) }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task {
+                            await refreshCurrentTab()
+                        }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .disabled(isRefreshingCurrentTab)
+                    .accessibilityLabel("Refresh from GitHub")
                 }
             }
-        }
-        .overlay(alignment: .bottom) {
-            if let toast {
-                ToastView(text: toast)
+            .refreshable {
+                await refreshCurrentTab()
             }
-        }
-        .sheet(item: $safariItem) { item in
-            SafariView(url: item.url)
-                .ignoresSafeArea()
-        }
-        .sheet(item: $exportItem) { item in
-            DocumentExporter(urls: item.urls) {
-                exportItem = nil
+            .task {
+                if !hasLoadedReleases {
+                    await loadReleases()
+                }
+                await loadStarState()
+                await loadTopics()
             }
-            .ignoresSafeArea()
-        }
-        .confirmationDialog(confirmTitle, isPresented: confirmPresented, titleVisibility: .visible) {
-            Button(confirmButtonTitle, role: pendingPrivate == true ? ButtonRole.destructive : nil) {
-                if let target = pendingPrivate {
+            .onChange(of: tab) { _, newValue in
+                switch newValue {
+                case .releases:
+                    break
+                case .actions:
+                    if !hasLoadedRuns && !isLoadingRuns {
+                        Task { await loadRuns() }
+                    }
+                    if !hasLoadedWorkflows && !isLoadingWorkflows {
+                        Task { await loadWorkflows() }
+                    }
+                case .branches:
+                    if !hasLoadedBranches && !isLoadingBranches {
+                        Task { await loadBranches(reset: true) }
+                    }
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if let toast {
+                    ToastView(text: toast)
+                }
+            }
+    }
+
+    private func detailConfirmations<Base: View>(_ base: Base) -> some View {
+        base
+            .confirmationDialog(confirmTitle, isPresented: confirmPresented, titleVisibility: .visible) {
+                Button(confirmButtonTitle, role: pendingPrivate == true ? ButtonRole.destructive : nil) {
+                    if let target = pendingPrivate {
+                        pendingPrivate = nil
+                        Task { await applyVisibility(isPrivate: target) }
+                    }
+                }
+                Button("Cancel", role: .cancel) {
                     pendingPrivate = nil
-                    Task { await applyVisibility(isPrivate: target) }
                 }
+            } message: {
+                Text(confirmMessage)
             }
-            Button("Cancel", role: .cancel) {
-                pendingPrivate = nil
-            }
-        } message: {
-            Text(confirmMessage)
-        }
-        .confirmationDialog(archiveConfirmTitle, isPresented: archiveConfirmPresented, titleVisibility: .visible) {
-            Button(archiveConfirmButtonTitle) {
-                if let target = pendingArchive {
+            .confirmationDialog(archiveConfirmTitle, isPresented: archiveConfirmPresented, titleVisibility: .visible) {
+                Button(archiveConfirmButtonTitle) {
+                    if let target = pendingArchive {
+                        pendingArchive = nil
+                        Task { await applyArchive(isArchived: target) }
+                    }
+                }
+                Button("Cancel", role: .cancel) {
                     pendingArchive = nil
-                    Task { await applyArchive(isArchived: target) }
                 }
+            } message: {
+                Text(archiveConfirmMessage)
             }
-            Button("Cancel", role: .cancel) {
-                pendingArchive = nil
+            .confirmationDialog(
+                "Delete this release?",
+                isPresented: releaseDeletePresented,
+                titleVisibility: .visible,
+                presenting: pendingReleaseDelete
+            ) { release in
+                Button("Delete release", role: .destructive) {
+                    pendingReleaseDelete = nil
+                    Task { await deleteRelease(release) }
+                }
+                Button("Cancel", role: .cancel) {
+                    pendingReleaseDelete = nil
+                }
+            } message: { release in
+                Text("This deletes the release \(release.shortLabel) and its attached files from \(repo.name). The git tag \(release.tagName) stays in the repository. This cannot be undone.")
             }
-        } message: {
-            Text(archiveConfirmMessage)
-        }
-        .confirmationDialog(
-            "Delete this release?",
-            isPresented: releaseDeletePresented,
-            titleVisibility: .visible,
-            presenting: pendingReleaseDelete
-        ) { release in
-            Button("Delete release", role: .destructive) {
-                pendingReleaseDelete = nil
-                Task { await deleteRelease(release) }
-            }
-            Button("Cancel", role: .cancel) {
-                pendingReleaseDelete = nil
-            }
-        } message: { release in
-            Text("This deletes the release \(release.shortLabel) and its attached files from \(repo.name). The git tag \(release.tagName) stays in the repository. This cannot be undone.")
-        }
-        .alert("Could not finish", isPresented: alertPresented) {
-            Button("OK", role: .cancel) { actionError = nil }
-        } message: {
-            Text(actionError ?? "")
-        }
-        .confirmationDialog(
-            runDeleteTitle,
-            isPresented: runDeletePresented,
-            titleVisibility: .visible,
-            presenting: pendingRunDelete
-        ) { target in
-            switch target {
-            case .single(let run):
-                Button("Delete run", role: .destructive) {
+    }
+
+    private func detailRunDialogs<Base: View>(_ base: Base) -> some View {
+        base
+            .confirmationDialog(
+                runDeleteTitle,
+                isPresented: runDeletePresented,
+                titleVisibility: .visible,
+                presenting: pendingRunDelete
+            ) { target in
+                switch target {
+                case .single(let run):
+                    Button("Delete run", role: .destructive) {
+                        pendingRunDelete = nil
+                        Task { await deleteRun(run) }
+                    }
+                case .all(let targets):
+                    Button("Delete \(targets.count) \(targets.count == 1 ? "run" : "runs")", role: .destructive) {
+                        pendingRunDelete = nil
+                        Task { await deleteFailedRuns(targets) }
+                    }
+                }
+                Button("Cancel", role: .cancel) {
                     pendingRunDelete = nil
-                    Task { await deleteRun(run) }
                 }
-            case .all(let targets):
-                Button("Delete \(targets.count) \(targets.count == 1 ? "run" : "runs")", role: .destructive) {
-                    pendingRunDelete = nil
-                    Task { await deleteFailedRuns(targets) }
+            } message: { target in
+                Text(runDeleteMessage(for: target))
+            }
+            .confirmationDialog(
+                "Cancel this workflow run?",
+                isPresented: runCancelPresented,
+                titleVisibility: .visible,
+                presenting: pendingRunCancel
+            ) { run in
+                Button("Cancel run", role: .destructive) {
+                    pendingRunCancel = nil
+                    Task { await cancelRun(run) }
+                }
+                Button("Keep running", role: .cancel) {
+                    pendingRunCancel = nil
+                }
+            } message: { run in
+                Text("This asks GitHub to stop the \(run.statusText.lowercased()) run \(run.name ?? "Workflow") #\(run.runNumber) in \(repo.name). Work already done is kept, and you can start it again.")
+            }
+            .confirmationDialog(
+                "Rerun failed jobs?",
+                isPresented: runRerunPresented,
+                titleVisibility: .visible,
+                presenting: pendingRunRerun
+            ) { run in
+                Button("Rerun failed jobs") {
+                    pendingRunRerun = nil
+                    Task { await rerunFailedJobs(run) }
+                }
+                Button("Cancel", role: .cancel) {
+                    pendingRunRerun = nil
+                }
+            } message: { run in
+                Text("This asks GitHub to rerun the failed jobs, and the jobs that depend on them, for \(run.name ?? "Workflow") #\(run.runNumber) in \(repo.name). Successful jobs stay as they are.")
+            }
+    }
+
+    private func detailBranchDialogs<Base: View>(_ base: Base) -> some View {
+        base
+            .confirmationDialog(
+                "Delete this branch?",
+                isPresented: branchDeletePresented,
+                titleVisibility: .visible,
+                presenting: pendingBranchDelete
+            ) { branch in
+                Button("Delete branch", role: .destructive) {
+                    pendingBranchDelete = nil
+                    Task { await deleteBranch(branch) }
+                }
+                Button("Cancel", role: .cancel) {
+                    pendingBranchDelete = nil
+                }
+            } message: { branch in
+                Text("This deletes \(branch.name) from \(repo.name), along with any commits that exist only on that branch. This cannot be undone.")
+            }
+            .confirmationDialog(
+                workflowToggleTitle,
+                isPresented: workflowTogglePresented,
+                titleVisibility: .visible,
+                presenting: pendingWorkflowToggle
+            ) { request in
+                Button(request.enable ? "Enable workflow" : "Disable workflow") {
+                    pendingWorkflowToggle = nil
+                    Task { await setWorkflowEnabled(request.workflow, enabled: request.enable) }
+                }
+                Button("Cancel", role: .cancel) {
+                    pendingWorkflowToggle = nil
+                }
+            } message: { request in
+                Text(workflowToggleMessage(for: request))
+            }
+    }
+
+    private func detailEditors<Base: View>(_ base: Base) -> some View {
+        base
+            .sheet(isPresented: $showEditSheet) {
+                EditRepoDetailsSheet(
+                    repo: repo,
+                    topics: topics,
+                    needsTopicsLoad: !hasLoadedTopics
+                ) { updatedRepo, updatedTopics in
+                    repositoryDetailsSaved(updatedRepo, topics: updatedTopics)
+                }
+                .environmentObject(app)
+            }
+            .sheet(isPresented: $showNewRelease) {
+                NewReleaseSheet(owner: repo.ownerLogin, repoName: repo.name) {
+                    releaseCreated()
+                }
+                .environmentObject(app)
+            }
+            .sheet(item: $editingRelease) { release in
+                EditReleaseSheet(
+                    owner: repo.ownerLogin,
+                    repoName: repo.name,
+                    release: release
+                ) { updated in
+                    releaseEdited(updated)
+                }
+                .environmentObject(app)
+            }
+    }
+
+    private func detailBranchSheets<Base: View>(_ base: Base) -> some View {
+        base
+            .sheet(isPresented: $showNewBranch) {
+                NewBranchSheet(
+                    owner: repo.ownerLogin,
+                    repoName: repo.name,
+                    defaultBranch: repo.defaultBranch
+                ) { name in
+                    branchCreated(name)
+                }
+                .environmentObject(app)
+            }
+            .sheet(item: $branchToRename) { branch in
+                RenameBranchSheet(
+                    owner: repo.ownerLogin,
+                    repoName: repo.name,
+                    branch: branch
+                ) { newName in
+                    branchRenamed(newName)
+                }
+                .environmentObject(app)
+            }
+    }
+
+    private func detailSheets<Base: View>(_ base: Base) -> some View {
+        base
+            .sheet(item: $safariItem) { item in
+                SafariView(url: item.url)
+                    .ignoresSafeArea()
+            }
+            .sheet(item: $exportItem) { item in
+                DocumentExporter(urls: item.urls) {
+                    exportItem = nil
+                }
+                .ignoresSafeArea()
+            }
+            .sheet(isPresented: $showDeleteSheet) {
+                DeleteRepoSheet(repo: repo) {
+                    guard let client = app.client else {
+                        return GitHubError.noToken.errorDescription
+                    }
+                    do {
+                        try await client.deleteRepository(owner: repo.ownerLogin, repo: repo.name)
+                        return nil
+                    } catch {
+                        return error.localizedDescription
+                    }
+                } onDeleted: {
+                    showDeleteSheet = false
+                    app.remove(repo: repo)
+                    app.showNotice("Deleted repository \(repo.name).")
+                    dismiss()
                 }
             }
-            Button("Cancel", role: .cancel) {
-                pendingRunDelete = nil
-            }
-        } message: { target in
-            Text(runDeleteMessage(for: target))
-        }
-        .confirmationDialog(
-            "Cancel this workflow run?",
-            isPresented: runCancelPresented,
-            titleVisibility: .visible,
-            presenting: pendingRunCancel
-        ) { run in
-            Button("Cancel run", role: .destructive) {
-                pendingRunCancel = nil
-                Task { await cancelRun(run) }
-            }
-            Button("Keep running", role: .cancel) {
-                pendingRunCancel = nil
-            }
-        } message: { run in
-            Text("This asks GitHub to stop the \(run.statusText.lowercased()) run \(run.name ?? "Workflow") #\(run.runNumber) in \(repo.name). Work already done is kept, and you can start it again.")
-        }
-        .confirmationDialog(
-            "Rerun failed jobs?",
-            isPresented: runRerunPresented,
-            titleVisibility: .visible,
-            presenting: pendingRunRerun
-        ) { run in
-            Button("Rerun failed jobs") {
-                pendingRunRerun = nil
-                Task { await rerunFailedJobs(run) }
-            }
-            Button("Cancel", role: .cancel) {
-                pendingRunRerun = nil
-            }
-        } message: { run in
-            Text("This asks GitHub to rerun the failed jobs, and the jobs that depend on them, for \(run.name ?? "Workflow") #\(run.runNumber) in \(repo.name). Successful jobs stay as they are.")
-        }
-        .confirmationDialog(
-            "Delete this branch?",
-            isPresented: branchDeletePresented,
-            titleVisibility: .visible,
-            presenting: pendingBranchDelete
-        ) { branch in
-            Button("Delete branch", role: .destructive) {
-                pendingBranchDelete = nil
-                Task { await deleteBranch(branch) }
-            }
-            Button("Cancel", role: .cancel) {
-                pendingBranchDelete = nil
-            }
-        } message: { branch in
-            Text("This deletes \(branch.name) from \(repo.name), along with any commits that exist only on that branch. This cannot be undone.")
-        }
-        .confirmationDialog(
-            workflowToggleTitle,
-            isPresented: workflowTogglePresented,
-            titleVisibility: .visible,
-            presenting: pendingWorkflowToggle
-        ) { request in
-            Button(request.enable ? "Enable workflow" : "Disable workflow") {
-                pendingWorkflowToggle = nil
-                Task { await setWorkflowEnabled(request.workflow, enabled: request.enable) }
-            }
-            Button("Cancel", role: .cancel) {
-                pendingWorkflowToggle = nil
-            }
-        } message: { request in
-            Text(workflowToggleMessage(for: request))
-        }
-        .sheet(isPresented: $showDeleteSheet) {
-            DeleteRepoSheet(repo: repo) {
-                guard let client = app.client else {
-                    return GitHubError.noToken.errorDescription
+            .sheet(item: $pendingWorkflow) { workflow in
+                RunWorkflowSheet(
+                    owner: repo.ownerLogin,
+                    repoName: repo.name,
+                    defaultBranch: repo.defaultBranch,
+                    workflow: workflow
+                ) { startedWorkflow, branch in
+                    workflowStarted(startedWorkflow, branch: branch)
                 }
-                do {
-                    try await client.deleteRepository(owner: repo.ownerLogin, repo: repo.name)
-                    return nil
-                } catch {
-                    return error.localizedDescription
-                }
-            } onDeleted: {
-                showDeleteSheet = false
-                app.remove(repo: repo)
-                app.showNotice("Deleted repository \(repo.name).")
-                dismiss()
+                .environmentObject(app)
             }
-        }
-        .sheet(item: $pendingWorkflow) { workflow in
-            RunWorkflowSheet(
-                owner: repo.ownerLogin,
-                repoName: repo.name,
-                defaultBranch: repo.defaultBranch,
-                workflow: workflow
-            ) { startedWorkflow, branch in
-                workflowStarted(startedWorkflow, branch: branch)
+            .alert("Could not finish", isPresented: alertPresented) {
+                Button("OK", role: .cancel) { actionError = nil }
+            } message: {
+                Text(actionError ?? "")
             }
-            .environmentObject(app)
-        }
-        .sheet(isPresented: $showEditSheet) {
-            EditRepoDetailsSheet(
-                repo: repo,
-                topics: topics,
-                needsTopicsLoad: !hasLoadedTopics
-            ) { updatedRepo, updatedTopics in
-                repositoryDetailsSaved(updatedRepo, topics: updatedTopics)
-            }
-            .environmentObject(app)
-        }
-        .sheet(isPresented: $showNewRelease) {
-            NewReleaseSheet(owner: repo.ownerLogin, repoName: repo.name) {
-                releaseCreated()
-            }
-            .environmentObject(app)
-        }
-        .sheet(item: $editingRelease) { release in
-            EditReleaseSheet(
-                owner: repo.ownerLogin,
-                repoName: repo.name,
-                release: release
-            ) { updated in
-                releaseEdited(updated)
-            }
-            .environmentObject(app)
-        }
-        .sheet(isPresented: $showNewBranch) {
-            NewBranchSheet(
-                owner: repo.ownerLogin,
-                repoName: repo.name,
-                defaultBranch: repo.defaultBranch
-            ) { name in
-                branchCreated(name)
-            }
-            .environmentObject(app)
-        }
-        .sheet(item: $branchToRename) { branch in
-            RenameBranchSheet(
-                owner: repo.ownerLogin,
-                repoName: repo.name,
-                branch: branch
-            ) { newName in
-                branchRenamed(newName)
-            }
-            .environmentObject(app)
-        }
     }
 
     // MARK: - Cards
@@ -762,6 +805,41 @@ struct RepoDetailView: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(AppTheme.text)
                         Text("View people who contributed to this repository.")
+                            .font(.caption)
+                            .foregroundStyle(AppTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AppTheme.textSecondary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var activityCard: some View {
+        NavigationLink {
+            RepoActivityView(repo: repo)
+                .environmentObject(app)
+        } label: {
+            Card {
+                HStack(spacing: 12) {
+                    Image(systemName: "waveform.path.ecg")
+                        .font(.title3)
+                        .foregroundStyle(AppTheme.orange)
+                        .frame(width: 34, height: 34)
+                        .background(AppTheme.orange.opacity(0.20), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(AppTheme.orange.opacity(0.45), lineWidth: 1)
+                        )
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Activity")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(AppTheme.text)
+                        Text("View recent activity in this repository.")
                             .font(.caption)
                             .foregroundStyle(AppTheme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -4555,12 +4633,70 @@ enum IssueStateFilter: String, CaseIterable, Identifiable {
 }
 
 /// Lists repository issues for the chosen state and creates new issues.
+/// Search field shared by the Issues and Pull requests screens.
+struct ListSearchBar: View {
+    let placeholder: String
+    @Binding var text: String
+    let matchSummary: String
+
+    private var trimmed: String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(AppTheme.textSecondary)
+                    TextField(placeholder, text: $text)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.search)
+                        .foregroundStyle(AppTheme.text)
+                    if !text.isEmpty {
+                        Button {
+                            text = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(AppTheme.textSecondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear search")
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(AppTheme.cardBottom, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
+                )
+                if !trimmed.isEmpty {
+                    HStack(spacing: 8) {
+                        Text(matchSummary)
+                            .font(.caption)
+                            .foregroundStyle(AppTheme.textSecondary)
+                        Spacer(minLength: 8)
+                        Button("Clear") {
+                            text = ""
+                        }
+                        .font(.caption.weight(.semibold))
+                        .tint(AppTheme.accent)
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct IssuesView: View {
     @EnvironmentObject private var app: AppState
     let repo: Repo
 
     @State private var issues: [Issue] = []
     @State private var stateFilter: IssueStateFilter = .open
+    @State private var searchQuery = ""
     @State private var isLoading = false
     @State private var isLoadingMore = false
     @State private var errorMessage: String?
@@ -4568,6 +4704,32 @@ struct IssuesView: View {
     @State private var nextPage: Int?
     @State private var showNewIssue = false
     @State private var toast: String?
+
+    private var trimmedQuery: String {
+        searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var filteredIssues: [Issue] {
+        let query = trimmedQuery
+        guard !query.isEmpty else { return issues }
+        let numberQuery = query.hasPrefix("#") ? String(query.dropFirst()) : query
+        return issues.filter { issue in
+            if !numberQuery.isEmpty, String(issue.number).contains(numberQuery) {
+                return true
+            }
+            if issue.title.localizedCaseInsensitiveContains(query) {
+                return true
+            }
+            if issue.authorDisplayName.localizedCaseInsensitiveContains(query) {
+                return true
+            }
+            return issue.labels.contains { $0.name.localizedCaseInsensitiveContains(query) }
+        }
+    }
+
+    private var issueMatchSummary: String {
+        "\(filteredIssues.count) of \(issues.count) \(issues.count == 1 ? "issue" : "issues")"
+    }
 
     var body: some View {
         ScrollView {
@@ -4578,6 +4740,11 @@ struct IssuesView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                ListSearchBar(
+                    placeholder: "Search issues",
+                    text: $searchQuery,
+                    matchSummary: issueMatchSummary
+                )
                 content
             }
             .padding(.horizontal, 16)
@@ -4663,14 +4830,29 @@ struct IssuesView: View {
             if let errorMessage {
                 ErrorBanner(message: errorMessage)
             }
-            ForEach(issues) { issue in
-                NavigationLink {
-                    IssueDetailView(repo: repo, issue: issue)
-                        .environmentObject(app)
-                } label: {
-                    IssueCard(issue: issue)
+            if filteredIssues.isEmpty {
+                Card {
+                    ContentUnavailableView {
+                        Label("No matching issues", systemImage: "magnifyingglass")
+                    } description: {
+                        Text("No loaded issue matches “\(trimmedQuery)”.")
+                    } actions: {
+                        Button("Clear search") {
+                            searchQuery = ""
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
                 }
-                .buttonStyle(.plain)
+            } else {
+                ForEach(filteredIssues) { issue in
+                    NavigationLink {
+                        IssueDetailView(repo: repo, issue: issue)
+                            .environmentObject(app)
+                    } label: {
+                        IssueCard(issue: issue)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             if nextPage != nil {
                 Card {
@@ -5296,6 +5478,7 @@ struct PullRequestsView: View {
 
     @State private var pullRequests: [PullRequest] = []
     @State private var stateFilter: PullRequestStateFilter = .open
+    @State private var searchQuery = ""
     @State private var isLoading = false
     @State private var isLoadingMore = false
     @State private var errorMessage: String?
@@ -5304,6 +5487,35 @@ struct PullRequestsView: View {
     @State private var safariItem: SafariItem?
     @State private var showNewPullRequest = false
     @State private var toast: String?
+
+    private var trimmedQuery: String {
+        searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var filteredPullRequests: [PullRequest] {
+        let query = trimmedQuery
+        guard !query.isEmpty else { return pullRequests }
+        let numberQuery = query.hasPrefix("#") ? String(query.dropFirst()) : query
+        return pullRequests.filter { pull in
+            if !numberQuery.isEmpty, String(pull.number).contains(numberQuery) {
+                return true
+            }
+            if pull.title.localizedCaseInsensitiveContains(query) {
+                return true
+            }
+            if pull.authorDisplayName.localizedCaseInsensitiveContains(query) {
+                return true
+            }
+            if pull.headBranch.localizedCaseInsensitiveContains(query) {
+                return true
+            }
+            return pull.baseBranch.localizedCaseInsensitiveContains(query)
+        }
+    }
+
+    private var pullRequestMatchSummary: String {
+        "\(filteredPullRequests.count) of \(pullRequests.count) \(pullRequests.count == 1 ? "pull request" : "pull requests")"
+    }
 
     var body: some View {
         ScrollView {
@@ -5314,6 +5526,11 @@ struct PullRequestsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                ListSearchBar(
+                    placeholder: "Search pull requests",
+                    text: $searchQuery,
+                    matchSummary: pullRequestMatchSummary
+                )
                 content
             }
             .padding(.horizontal, 16)
@@ -5407,13 +5624,28 @@ struct PullRequestsView: View {
             if let errorMessage {
                 ErrorBanner(message: errorMessage)
             }
-            ForEach(pullRequests) { pull in
-                Button {
-                    openPullRequest(pull)
-                } label: {
-                    PullRequestCard(pull: pull)
+            if filteredPullRequests.isEmpty {
+                Card {
+                    ContentUnavailableView {
+                        Label("No matching pull requests", systemImage: "magnifyingglass")
+                    } description: {
+                        Text("No loaded pull request matches “\(trimmedQuery)”.")
+                    } actions: {
+                        Button("Clear search") {
+                            searchQuery = ""
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
                 }
-                .buttonStyle(.plain)
+            } else {
+                ForEach(filteredPullRequests) { pull in
+                    Button {
+                        openPullRequest(pull)
+                    } label: {
+                        PullRequestCard(pull: pull)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             if nextPage != nil {
                 Card {
@@ -8701,5 +8933,198 @@ struct IssueLabelOptionRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(label.name), \(isSelected ? "selected" : "not selected")")
+    }
+}
+
+
+// MARK: - Repository activity
+
+/// Lists recent repository events 30 at a time and opens their GitHub links when available.
+struct RepoActivityView: View {
+    @EnvironmentObject private var app: AppState
+    let repo: Repo
+
+    @State private var events: [RepoEvent] = []
+    @State private var isLoading = false
+    @State private var isLoadingMore = false
+    @State private var errorMessage: String?
+    @State private var hasLoaded = false
+    @State private var nextPage: Int?
+    @State private var safariItem: SafariItem?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                content
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 32)
+        }
+        .background(AppBackground())
+        .navigationTitle("Activity")
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable {
+            await loadEvents(reset: true)
+        }
+        .task {
+            if !hasLoaded && !isLoading {
+                await loadEvents(reset: true)
+            }
+        }
+        .sheet(item: $safariItem) { item in
+            SafariView(url: item.url)
+                .ignoresSafeArea()
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if isLoading && events.isEmpty {
+            Card {
+                HStack(spacing: 10) {
+                    ProgressView()
+                        .tint(AppTheme.accent)
+                    Text("Loading activity…")
+                        .font(.subheadline)
+                        .foregroundStyle(AppTheme.textSecondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.vertical, 8)
+            }
+        } else if let errorMessage, events.isEmpty {
+            Card {
+                ErrorBanner(message: errorMessage)
+                Button("Try again") {
+                    Task { await loadEvents(reset: true) }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        } else if events.isEmpty && hasLoaded {
+            Card {
+                ContentUnavailableView(
+                    "No activity yet",
+                    systemImage: "waveform.path.ecg",
+                    description: Text("This repository has no recent public activity.")
+                )
+            }
+        } else {
+            if let errorMessage {
+                ErrorBanner(message: errorMessage)
+            }
+            ForEach(events) { event in
+                if event.linkURL != nil {
+                    Button {
+                        openEvent(event)
+                    } label: {
+                        ActivityEventCard(event: event)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    ActivityEventCard(event: event)
+                }
+            }
+            if nextPage != nil {
+                Card {
+                    Button {
+                        Task { await loadEvents(reset: false) }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if isLoadingMore {
+                                ProgressView()
+                                    .tint(AppTheme.accent)
+                            }
+                            Text(isLoadingMore ? "Loading more activity…" : "Load more activity")
+                                .font(.subheadline.weight(.medium))
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(isLoadingMore)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func loadEvents(reset: Bool) async {
+        guard let client = app.client else {
+            errorMessage = GitHubError.noToken.errorDescription
+            isLoading = false
+            return
+        }
+        guard !isLoading, !isLoadingMore else { return }
+        let requestedPage: Int
+        if reset {
+            isLoading = true
+            requestedPage = 1
+            errorMessage = nil
+        } else {
+            guard let next = nextPage else { return }
+            isLoadingMore = true
+            requestedPage = next
+        }
+        defer {
+            if reset {
+                isLoading = false
+            } else {
+                isLoadingMore = false
+            }
+        }
+        do {
+            let page = try await client.events(
+                owner: repo.ownerLogin,
+                repo: repo.name,
+                page: requestedPage
+            )
+            if reset {
+                events = page.items
+            } else {
+                let existing = Set(events.map(\.id))
+                events.append(contentsOf: page.items.filter { !existing.contains($0.id) })
+            }
+            nextPage = page.nextPage
+            hasLoaded = true
+        } catch is CancellationError {
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func openEvent(_ event: RepoEvent) {
+        guard let url = event.linkURL else { return }
+        safariItem = SafariItem(url: url)
+    }
+}
+
+struct ActivityEventCard: View {
+    let event: RepoEvent
+
+    var body: some View {
+        Card {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: event.iconName)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.accent)
+                    .frame(width: 32, height: 32)
+                    .background(AppTheme.accent.opacity(0.20), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(AppTheme.accent.opacity(0.45), lineWidth: 1)
+                    )
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(event.actorLogin) \(event.readableLabel)")
+                        .font(.headline)
+                        .foregroundStyle(AppTheme.text)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.leading)
+                    Text(Format.date(event.createdAt))
+                        .font(.caption)
+                        .foregroundStyle(AppTheme.textSecondary)
+                }
+            }
+        }
     }
 }

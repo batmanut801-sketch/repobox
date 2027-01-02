@@ -376,6 +376,20 @@ struct GitHubClient: Sendable {
             .joined(separator: "/")
     }
 
+    /// One page of repository events, with the page number to load next.
+    func events(owner: String, repo: String, page: Int = 1) async throws -> Page<RepoEvent> {
+        let current = max(1, page)
+        let (items, next): ([RepoEvent], Int?) = try await sendArray(
+            method: "GET",
+            path: "/repos/\(segment(owner))/\(segment(repo))/events",
+            query: [
+                URLQueryItem(name: "per_page", value: "30"),
+                URLQueryItem(name: "page", value: String(current))
+            ]
+        )
+        return Page(items: items, nextPage: next)
+    }
+
     /// One page of repository contributors, with the page number to load next.
     /// GitHub replies 204 No Content when the repository has no contributors.
     func contributors(owner: String, repo: String, page: Int = 1) async throws -> Page<Contributor> {

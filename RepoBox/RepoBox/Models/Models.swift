@@ -539,6 +539,254 @@ struct RepoLabel: Decodable, Identifiable, Hashable, Sendable {
     let description: String?
 }
 
+struct RepoEvent: Decodable, Identifiable, Sendable {
+    let id: String
+    let type: String?
+    let actor: EventActor?
+    let repo: EventRepo?
+    let payload: EventPayload?
+    let createdAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id, type, actor, repo, payload
+        case createdAt = "created_at"
+    }
+
+    var eventType: String { type ?? "" }
+
+    var actorLogin: String {
+        if let login = actor?.login?.trimmingCharacters(in: .whitespacesAndNewlines), !login.isEmpty {
+            return login
+        }
+        if let display = actor?.displayLogin?.trimmingCharacters(in: .whitespacesAndNewlines), !display.isEmpty {
+            return display
+        }
+        return "Unknown actor"
+    }
+
+    var repoName: String {
+        repo?.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    /// Readable action phrase, for example "pushed to main" or "opened an issue".
+    var readableLabel: String {
+        let action = payload?.action?.lowercased() ?? ""
+        switch eventType {
+        case "PushEvent":
+            if let branch = branchName(from: payload?.ref) {
+                return "pushed to \(branch)"
+            }
+            return "pushed commits"
+        case "IssuesEvent":
+            return issuePhrase(action)
+        case "PullRequestEvent":
+            if action == "closed", payload?.pullRequest?.merged == true {
+                return "merged a pull request"
+            }
+            return pullRequestPhrase(action)
+        case "IssueCommentEvent":
+            return "commented on an issue"
+        case "CommitCommentEvent":
+            return "commented on a commit"
+        case "PullRequestReviewEvent":
+            return "reviewed a pull request"
+        case "PullRequestReviewCommentEvent":
+            return "commented on a pull request"
+        case "CreateEvent":
+            let refType = (payload?.refType ?? "").lowercased()
+            if let ref = payload?.ref, !ref.isEmpty {
+                switch refType {
+                case "branch": return "created a branch \(ref)"
+                case "tag": return "created tag \(ref)"
+                default: return "created \(ref)"
+                }
+            }
+            if refType == "repository" { return "created the repository" }
+            return "created something"
+        case "DeleteEvent":
+            let refType = (payload?.refType ?? "").lowercased()
+            if let ref = payload?.ref, !ref.isEmpty {
+                if refType == "branch" { return "deleted a branch \(ref)" }
+                if refType == "tag" { return "deleted tag \(ref)" }
+                return "deleted \(ref)"
+            }
+            return "deleted something"
+        case "ForkEvent":
+            return "forked the repository"
+        case "WatchEvent":
+            return "starred the repository"
+        case "ReleaseEvent":
+            return action == "published" || action.isEmpty ? "published a release" : "updated a release"
+        case "MemberEvent":
+            return action == "added" || action.isEmpty ? "added a collaborator" : "updated collaborators"
+        case "PublicEvent":
+            return "made the repository public"
+        case "GollumEvent":
+            return "updated the wiki"
+        case "SponsorshipEvent":
+            return "sponsored the repository"
+        default:
+            return "\(humanizedType) event"
+        }
+    }
+
+    /// SF Symbol name for the event type.
+    var iconName: String {
+        switch eventType {
+        case "PushEvent": return "arrow.up.circle"
+        case "IssuesEvent": return "exclamationmark.circle"
+        case "PullRequestEvent", "PullRequestReviewEvent", "PullRequestReviewCommentEvent":
+            return "arrow.triangle.branch"
+        case "IssueCommentEvent", "CommitCommentEvent": return "bubble.left"
+        case "CreateEvent": return "plus.circle"
+        case "DeleteEvent": return "trash"
+        case "ForkEvent": return "arrow.triangle.branch"
+        case "WatchEvent": return "star"
+        case "ReleaseEvent": return "tag"
+        case "MemberEvent": return "person.crop.circle"
+        case "PublicEvent": return "eye"
+        case "GollumEvent": return "book"
+        default: return "clock.arrow.circlepath"
+        }
+    }
+
+    /// GitHub link for the event when one can be built from its payload.
+    var linkURL: URL? {
+        let candidates: [String?] = [
+            payload?.issue?.htmlURL,
+            payload?.pullRequest?.htmlURL,
+            payload?.comment?.htmlURL,
+            payload?.release?.htmlURL,
+            payload?.forkee?.htmlURL,
+            payload?.member?.htmlURL,
+            payload?.review?.htmlURL,
+            payload?.pages?.first?.htmlURL
+        ]
+        if let raw = candidates.compactMap({ $0 }).first, let url = URL(string: raw) {
+            return url
+        }
+        let repoPath = repoName
+        guard !repoPath.isEmpty else { return nil }
+        if eventType == "PushEvent", let head = payload?.head, !head.isEmpty {
+            return URL(string: "https://github.com/\(repoPath)/commit/\(head)")
+        }
+        if eventType == "CreateEvent", let ref = payload?.ref, !ref.isEmpty {
+            let refType = (payload?.refType ?? "").lowercased()
+            let encodedRef = ref.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ref
+            if refType == "branch" {
+                return URL(string: "https://github.com/\(repoPath)/tree/\(encodedRef)")
+            }
+            if refType == "tag" {
+                return URL(string: "https://github.com/\(repoPath)/releases/tag/\(encodedRef)")
+            }
+            if refType == "repository" {
+                return URL(string: "https://github.com/\(repoPath)")
+            }
+        }
+        if eventType == "WatchEvent" || eventType == "PublicEvent" || eventType == "ForkEvent" {
+            return URL(string: "https://github.com/\(repoPath)")
+        }
+        return nil
+    }
+
+    private var humanizedType: String {
+        var name = eventType
+        if name.hasSuffix("Event") {
+            name.removeLast(5)
+        }
+        guard !name.isEmpty else { return "activity" }
+        var result = ""
+        for (index, character) in name.enumerated() {
+            if index > 0, character.isUppercase {
+                result.append(" ")
+            }
+            result.append(character)
+        }
+        return result.lowercased()
+    }
+
+    private func branchName(from ref: String?) -> String? {
+        guard let ref, !ref.isEmpty else { return nil }
+        if ref.hasPrefix("refs/heads/") {
+            return String(ref.dropFirst("refs/heads/".count))
+        }
+        return ref
+    }
+
+    private func issuePhrase(_ action: String) -> String {
+        switch action {
+        case "opened": return "opened an issue"
+        case "closed": return "closed an issue"
+        case "reopened": return "reopened an issue"
+        case "edited": return "edited an issue"
+        case "deleted": return "deleted an issue"
+        case "labeled": return "labeled an issue"
+        case "unlabeled": return "unlabeled an issue"
+        case "assigned": return "assigned an issue"
+        case "transferred": return "transferred an issue"
+        default: return action.isEmpty ? "updated an issue" : "\(action) an issue"
+        }
+    }
+
+    private func pullRequestPhrase(_ action: String) -> String {
+        switch action {
+        case "opened": return "opened a pull request"
+        case "closed": return "closed a pull request"
+        case "reopened": return "reopened a pull request"
+        case "edited": return "edited a pull request"
+        case "synchronize", "synchronized": return "updated a pull request"
+        case "ready_for_review": return "marked a pull request ready for review"
+        case "converted_to_draft": return "converted a pull request to draft"
+        default: return action.isEmpty ? "updated a pull request" : "\(action) a pull request"
+        }
+    }
+}
+
+struct EventActor: Decodable, Sendable {
+    let login: String?
+    let displayLogin: String?
+
+    enum CodingKeys: String, CodingKey {
+        case login
+        case displayLogin = "display_login"
+    }
+}
+
+struct EventRepo: Decodable, Sendable {
+    let name: String?
+}
+
+struct EventLink: Decodable, Sendable {
+    let htmlURL: String?
+    let merged: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case htmlURL = "html_url"
+        case merged
+    }
+}
+
+struct EventPayload: Decodable, Sendable {
+    let action: String?
+    let ref: String?
+    let refType: String?
+    let head: String?
+    let issue: EventLink?
+    let pullRequest: EventLink?
+    let comment: EventLink?
+    let release: EventLink?
+    let forkee: EventLink?
+    let member: EventLink?
+    let review: EventLink?
+    let pages: [EventLink]?
+
+    enum CodingKeys: String, CodingKey {
+        case action, ref, head, issue, comment, release, forkee, member, review, pages
+        case refType = "ref_type"
+        case pullRequest = "pull_request"
+    }
+}
+
 struct Contributor: Decodable, Identifiable, Sendable {
     let userId: Int?
     let login: String?
