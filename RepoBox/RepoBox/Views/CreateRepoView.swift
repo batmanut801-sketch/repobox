@@ -64,6 +64,23 @@ struct CreateRepoView: View {
         name.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// GitHub repository names may use letters, numbers, hyphens, underscores, and periods.
+    private var nameIssue: String? {
+        let value = trimmedName
+        if value.isEmpty { return nil }
+        if value.count > 100 { return "Use 100 characters or fewer." }
+        if value == "." || value == ".." { return "Choose a name other than . or .." }
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
+        if value.unicodeScalars.contains(where: { !allowed.contains($0) }) {
+            return "Use only letters, numbers, hyphens (-), underscores (_), and periods (.)."
+        }
+        return nil
+    }
+
+    private var canCreate: Bool {
+        !isCreating && !trimmedName.isEmpty && nameIssue == nil && app.hasToken
+    }
+
     /// Optional subfolder for the files. Keeps only safe path parts.
     private var cleanSubfolder: String {
         subfolder
@@ -101,6 +118,12 @@ struct CreateRepoView: View {
                     TextField("Name (for example my-ios-app)", text: $name)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                    if let nameIssue {
+                        Text(nameIssue)
+                            .font(.caption)
+                            .foregroundStyle(AppTheme.warning)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     TextField("Description (optional)", text: $details, axis: .vertical)
                         .lineLimit(2...4)
                 }
@@ -162,7 +185,7 @@ struct CreateRepoView: View {
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(isCreating || trimmedName.isEmpty || !app.hasToken)
+                    .disabled(!canCreate)
 
                     if let progressText {
                         Text(progressText)
@@ -222,16 +245,20 @@ struct CreateRepoView: View {
                 isCreating = false
                 progressText = nil
             }
+            var createdRepo: Repo?
+            var currentPath = ""
             do {
                 let repo = try await client.createRepository(
                     name: cleanName,
                     details: cleanDetails.isEmpty ? nil : cleanDetails,
                     isPrivate: isPrivate
                 )
+                createdRepo = repo
                 app.upsert(repo: repo)
 
                 let files = templateFiles(for: chosenTemplate, folder: folder)
                 for (index, file) in files.enumerated() {
+                    currentPath = file.path
                     progressText = "Committing file \(index + 1) of \(files.count): \(file.path)"
                     try await client.putFile(
                         owner: repo.ownerLogin,
@@ -243,12 +270,18 @@ struct CreateRepoView: View {
                     )
                 }
 
+                Haptics.success()
                 name = ""
                 details = ""
                 subfolder = ""
                 created = CreatedRepo(repo: repo, templateTitle: chosenTemplate.title)
             } catch {
-                errorMessage = error.localizedDescription
+                Haptics.error()
+                if let repo = createdRepo {
+                    errorMessage = "\(repo.fullName) was created, but RepoBox could not add \(currentPath): \(error.localizedDescription) Open the repository on GitHub to see which files were added."
+                } else {
+                    errorMessage = error.localizedDescription
+                }
             }
         }
     }

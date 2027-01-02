@@ -62,6 +62,18 @@ enum TokenDisplay {
     static func dateLine(_ token: StoredToken) -> String {
         "Added \(Format.date(token.dateAdded)) · \(expiryText(token))"
     }
+
+    /// Short warning when a token is expired or expires within a week.
+    static func expiryWarning(_ token: StoredToken) -> String? {
+        guard let date = token.expiresAt else { return nil }
+        let now = Date()
+        if date <= now { return "Expired" }
+        let seconds = date.timeIntervalSince(now)
+        if seconds < 86_400 { return "Expires today" }
+        let days = Int(seconds / 86_400)
+        if days < 7 { return "Expires in \(days) \(days == 1 ? "day" : "days")" }
+        return nil
+    }
 }
 
 // MARK: - Token list
@@ -190,20 +202,32 @@ struct TokensView: View {
         guard refreshingIDs.isEmpty else { return }
         message = nil
         let ids = app.tokens.map { $0.id }
+        var refreshed = 0
+        var failures: [String] = []
         for id in ids {
             refreshingIDs.insert(id)
+            defer { refreshingIDs.remove(id) }
             do {
                 try await app.refreshToken(id: id)
-            } catch {
-                refreshingIDs.remove(id)
-                message = "Could not refresh all tokens: \(error.localizedDescription)"
-                messageIsError = true
+                refreshed += 1
+            } catch is CancellationError {
                 return
+            } catch {
+                let name = app.tokens.first { $0.id == id }?.name ?? "token"
+                failures.append(name)
             }
-            refreshingIDs.remove(id)
         }
-        message = "Token details refreshed from GitHub."
-        messageIsError = false
+        if failures.isEmpty {
+            message = ids.count == 1 ? "Token details refreshed from GitHub." : "Refreshed \(ids.count) tokens from GitHub."
+            messageIsError = false
+            Haptics.success()
+        } else if refreshed == 0 {
+            message = "Could not refresh \(failures.joined(separator: ", ")). Open a token to see why."
+            messageIsError = true
+        } else {
+            message = "Refreshed \(refreshed) of \(ids.count) tokens. Could not refresh: \(failures.joined(separator: ", "))."
+            messageIsError = true
+        }
     }
 }
 
@@ -247,6 +271,11 @@ struct TokenRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
+                if let warning = TokenDisplay.expiryWarning(token) {
+                    Label(warning, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AppTheme.warning)
+                }
                 Text(TokenDisplay.dateLine(token))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -359,6 +388,19 @@ struct TokenDetailView: View {
                 LabeledContent("Expiry") {
                     Text(TokenDisplay.expiryText(token))
                 }
+                if let warning = TokenDisplay.expiryWarning(token) {
+                    Label {
+                        Text(warning == "Expired"
+                             ? "This token has expired. GitHub will reject it until you update it or switch tokens."
+                             : "\(warning). Make a new token or update this one on GitHub before it stops working.")
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(AppTheme.warning)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
                 if token.lastChecked != nil && token.lastError == nil && token.expiresAt == nil
                     && (token.kind == .classic || token.kind == .fineGrained) {
                     Text("GitHub did not report an expiry date for this token. It may have no expiry set.")
@@ -447,7 +489,7 @@ struct TokenDetailView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("What RepoBox needs on a fine-grained token:")
                         .font(.caption.weight(.semibold))
-                    Text("• Repository access: the repositories you want to manage.\n• Contents: read and write for code, releases, and starter files.\n• Actions: read for workflow runs and artifacts.\n• Administration: read and write to change visibility and delete a repository.\n• Workflows: read and write to add GitHub Actions files.")
+                    Text("• Repository access: the repositories you want to manage.\n• Contents: read and write for code, releases, and starter files.\n• Actions: read and write for workflow runs, artifacts, and starting workflows.\n• Administration: read and write to change visibility and delete a repository.\n• Workflows: read and write to add GitHub Actions files.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -540,8 +582,10 @@ struct TokenDetailView: View {
         defer { isBusy = false }
         do {
             try app.activateToken(id: tokenID)
+            Haptics.success()
         } catch {
             errorMessage = error.localizedDescription
+            Haptics.error()
         }
     }
 
@@ -716,17 +760,14 @@ struct CreateTokenView: View {
         Task {
             defer { isSaving = false }
             do {
-                _ = try await app.testConnection(token: raw)
-                let item = try app.addToken(raw: raw, name: name, makeActive: makeActive)
+                let inspection = try await app.inspectToken(raw)
+                _ = try app.addToken(raw: raw, name: name, makeActive: makeActive, inspection: inspection)
                 tokenField = ""
-                do {
-                    try await app.refreshToken(id: item.id)
-                } catch {
-                    // The token is saved. The token detail screen shows the refresh error.
-                }
+                Haptics.success()
                 dismiss()
             } catch {
                 errorMessage = error.localizedDescription
+                Haptics.error()
             }
         }
     }

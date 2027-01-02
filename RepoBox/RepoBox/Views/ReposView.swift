@@ -1,20 +1,111 @@
 import SwiftUI
 
+enum RepoVisibilityFilter: String, CaseIterable, Identifiable {
+    case all = "All"
+    case publicOnly = "Public"
+    case privateOnly = "Private"
+
+    var id: String { rawValue }
+}
+
+enum RepoSortOrder: String, CaseIterable, Identifiable {
+    case recentlyUpdated = "Recently updated"
+    case name = "Name (A–Z)"
+
+    var id: String { rawValue }
+}
+
 struct ReposView: View {
     @EnvironmentObject private var app: AppState
     @Binding var selectedTab: AppTab
     @State private var query = ""
+    @State private var visibilityFilter: RepoVisibilityFilter = .all
+    @State private var languageFilter: String?
+    @State private var pinnedOnly = false
+    @State private var sortOrder: RepoSortOrder = .recentlyUpdated
+
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isFiltering: Bool {
+        visibilityFilter != .all || languageFilter != nil || pinnedOnly || sortOrder != .recentlyUpdated || !trimmedQuery.isEmpty
+    }
+
+    /// Languages present in the loaded repositories, sorted by name.
+    private var availableLanguages: [String] {
+        let languages = app.repos.compactMap { repo -> String? in
+            guard let language = repo.language?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !language.isEmpty else { return nil }
+            return language
+        }
+        return Array(Set(languages)).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
 
     private var filteredRepos: [Repo] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let list = trimmed.isEmpty
-            ? app.repos
-            : app.repos.filter { repo in
-                repo.name.localizedCaseInsensitiveContains(trimmed)
-                    || repo.fullName.localizedCaseInsensitiveContains(trimmed)
-                    || (repo.description ?? "").localizedCaseInsensitiveContains(trimmed)
+        let matches = app.repos.filter { repo in
+            let matchesQuery = trimmedQuery.isEmpty
+                || repo.name.localizedCaseInsensitiveContains(trimmedQuery)
+                || repo.fullName.localizedCaseInsensitiveContains(trimmedQuery)
+                || (repo.description ?? "").localizedCaseInsensitiveContains(trimmedQuery)
+                || (repo.language ?? "").localizedCaseInsensitiveContains(trimmedQuery)
+            let matchesVisibility: Bool
+            switch visibilityFilter {
+            case .all:
+                matchesVisibility = true
+            case .publicOnly:
+                matchesVisibility = !repo.isPrivate
+            case .privateOnly:
+                matchesVisibility = repo.isPrivate
             }
-        return list.sorted { $0.sortDate > $1.sortDate }
+            let matchesLanguage: Bool
+            if let languageFilter {
+                let repoLanguage = repo.language?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                matchesLanguage = repoLanguage.caseInsensitiveCompare(languageFilter) == .orderedSame
+            } else {
+                matchesLanguage = true
+            }
+            let matchesPinned = !pinnedOnly || app.pinnedRepoIDs.contains(repo.id)
+            return matchesQuery && matchesVisibility && matchesLanguage && matchesPinned
+        }
+        switch sortOrder {
+        case .recentlyUpdated:
+            return matches.sorted { $0.sortDate > $1.sortDate }
+        case .name:
+            return matches.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        }
+    }
+
+    private var listHeader: String {
+        let total = app.repos.count
+        let shown = filteredRepos.count
+        if shown == total {
+            return "\(total) \(total == 1 ? "repository" : "repositories")"
+        }
+        return "\(shown) of \(total) repositories"
+    }
+
+    private var emptyFilterText: String {
+        if !trimmedQuery.isEmpty {
+            if pinnedOnly {
+                return "No pinned repositories match “\(trimmedQuery)”."
+            }
+            if let languageFilter {
+                return "No \(languageFilter) repositories match “\(trimmedQuery)”."
+            }
+            return "No repositories match “\(trimmedQuery)”."
+        }
+        if pinnedOnly {
+            return "No pinned repositories."
+        }
+        if let languageFilter {
+            return "No \(languageFilter) repositories."
+        }
+        switch visibilityFilter {
+        case .all: return "No repositories."
+        case .publicOnly: return "No public repositories."
+        case .privateOnly: return "No private repositories."
+        }
     }
 
     var body: some View {
@@ -24,6 +115,78 @@ struct ReposView: View {
                 .navigationTitle("Repositories")
                 .toolbar {
                     if app.hasToken {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Menu {
+                                Section("Show") {
+                                    ForEach(RepoVisibilityFilter.allCases) { option in
+                                        Button {
+                                            visibilityFilter = option
+                                        } label: {
+                                            if visibilityFilter == option {
+                                                Label(option.rawValue, systemImage: "checkmark")
+                                            } else {
+                                                Text(option.rawValue)
+                                            }
+                                        }
+                                    }
+                                }
+                                Section("Language") {
+                                    Button {
+                                        languageFilter = nil
+                                    } label: {
+                                        if languageFilter == nil {
+                                            Label("All languages", systemImage: "checkmark")
+                                        } else {
+                                            Text("All languages")
+                                        }
+                                    }
+                                    if availableLanguages.isEmpty {
+                                        Text("No languages in loaded repositories")
+                                    } else {
+                                        ForEach(availableLanguages, id: \.self) { language in
+                                            Button {
+                                                languageFilter = language
+                                            } label: {
+                                                if languageFilter == language {
+                                                    Label(language, systemImage: "checkmark")
+                                                } else {
+                                                    Text(language)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                Section("Pinned") {
+                                    Button {
+                                        pinnedOnly.toggle()
+                                    } label: {
+                                        if pinnedOnly {
+                                            Label("Pinned only", systemImage: "checkmark")
+                                        } else {
+                                            Text("Pinned only")
+                                        }
+                                    }
+                                }
+                                Section("Sort") {
+                                    ForEach(RepoSortOrder.allCases) { option in
+                                        Button {
+                                            sortOrder = option
+                                        } label: {
+                                            if sortOrder == option {
+                                                Label(option.rawValue, systemImage: "checkmark")
+                                            } else {
+                                                Text(option.rawValue)
+                                            }
+                                        }
+                                    }
+                                }
+                            } label: {
+                                Image(systemName: isFiltering
+                                      ? "line.3.horizontal.decrease.circle.fill"
+                                      : "line.3.horizontal.decrease.circle")
+                            }
+                            .accessibilityLabel("Filter and sort repositories")
+                        }
                         ToolbarItem(placement: .topBarTrailing) {
                             Button {
                                 Task { await app.loadRepos() }
@@ -91,19 +254,50 @@ struct ReposView: View {
                     }
                     .listRowBackground(Color.clear)
                 }
-                if filteredRepos.isEmpty {
-                    Text("No repositories match “\(query)” .")
-                        .foregroundStyle(AppTheme.textSecondary)
-                        .listRowBackground(AppTheme.card)
-                } else {
-                    ForEach(filteredRepos) { repo in
-                        NavigationLink {
-                            RepoDetailView(repo: repo)
-                        } label: {
-                            RepoRow(repo: repo, isUpdating: app.updatingRepoIDs.contains(repo.id))
+                Section {
+                    if filteredRepos.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(emptyFilterText)
+                                .foregroundStyle(AppTheme.textSecondary)
+                            if isFiltering {
+                                Button("Clear filters") {
+                                    query = ""
+                                    visibilityFilter = .all
+                                    languageFilter = nil
+                                    pinnedOnly = false
+                                    sortOrder = .recentlyUpdated
+                                }
+                                .font(.footnote.weight(.semibold))
+                                .tint(AppTheme.accent)
+                            }
                         }
                         .listRowBackground(AppTheme.card)
+                    } else {
+                        ForEach(filteredRepos) { repo in
+                            let isPinned = app.pinnedRepoIDs.contains(repo.id)
+                            NavigationLink {
+                                RepoDetailView(repo: repo)
+                            } label: {
+                                RepoRow(
+                                    repo: repo,
+                                    isUpdating: app.updatingRepoIDs.contains(repo.id),
+                                    isPinned: isPinned
+                                )
+                            }
+                            .listRowBackground(AppTheme.card)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button {
+                                    app.togglePinned(repo.id)
+                                    Haptics.tap()
+                                } label: {
+                                    Label(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.fill" : "pin")
+                                }
+                                .tint(AppTheme.gold)
+                            }
+                        }
                     }
+                } header: {
+                    Text(listHeader)
                 }
             }
             .listStyle(.insetGrouped)
@@ -120,6 +314,7 @@ struct ReposView: View {
 struct RepoRow: View {
     let repo: Repo
     let isUpdating: Bool
+    let isPinned: Bool
 
     private var tint: Color {
         repo.isPrivate ? AppTheme.orange : AppTheme.accentSecondary
@@ -154,7 +349,13 @@ struct RepoRow: View {
                         .font(.headline)
                         .foregroundStyle(AppTheme.text)
                         .lineLimit(1)
+                    if isPinned {
+                        Pill(text: "Pinned", color: AppTheme.gold)
+                    }
                     Pill(text: repo.isPrivate ? "Private" : "Public", color: repo.isPrivate ? AppTheme.orange : AppTheme.teal)
+                    if repo.isArchived {
+                        Pill(text: "Archived", color: AppTheme.plum)
+                    }
                 }
                 if let description = repo.description, !description.isEmpty {
                     Text(description)

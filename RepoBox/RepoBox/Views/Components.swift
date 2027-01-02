@@ -124,6 +124,24 @@ struct Card<Content: View>: View {
     }
 }
 
+/// Creates a color from a six-digit hex string such as "f29513" for repository labels.
+extension Color {
+    init(hex: String, fallback: Color) {
+        var cleaned = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleaned.hasPrefix("#") {
+            cleaned.removeFirst()
+        }
+        guard cleaned.count == 6, let value = UInt32(cleaned, radix: 16) else {
+            self = fallback
+            return
+        }
+        let red = Double((value >> 16) & 0xFF) / 255
+        let green = Double((value >> 8) & 0xFF) / 255
+        let blue = Double(value & 0xFF) / 255
+        self = Color(red: red, green: green, blue: blue)
+    }
+}
+
 struct Pill: View {
     let text: String
     let color: Color

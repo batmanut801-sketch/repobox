@@ -47,6 +47,17 @@ struct TokenInspection: Sendable {
     let expiresAt: Date?
 }
 
+enum TokenInput {
+    /// Cleans a pasted token: trims spaces and line breaks and drops a "Bearer " prefix if present.
+    static func normalize(_ raw: String) -> String {
+        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        for prefix in ["Bearer ", "bearer ", "token "] where value.hasPrefix(prefix) {
+            value = String(value.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return value
+    }
+}
+
 enum TokenDate {
     /// GitHub sends expiry dates like "2026-12-01 10:00:00 UTC" or "2026-12-01 10:00:00 +0100".
     static func parseExpiration(_ raw: String) -> Date? {
@@ -97,10 +108,10 @@ enum TokenGuide {
             id: "full",
             shortName: "All jobs",
             title: "All RepoBox jobs (recommended)",
-            summary: "Push code, create repositories, change visibility, delete repositories, and edit workflow files.",
+            summary: "Push code, create repositories, change visibility, delete repositories, edit workflow files, and start workflows.",
             why: "Use this one if you want every RepoBox button to work. It needs repo, workflow, and delete_repo. delete_repo is the only extra scope, and RepoBox asks you to type the repository name before it deletes anything.",
             scopes: ["repo", "workflow", "delete_repo"],
-            finePermissions: ["contents": "write", "workflows": "write", "actions": "read", "administration": "write"],
+            finePermissions: ["contents": "write", "workflows": "write", "actions": "write", "administration": "write"],
             recommended: true
         ),
         TokenJob(

@@ -52,7 +52,18 @@ struct KeychainStore {
             kSecAttrService as String: service,
             kSecAttrAccount as String: account
         ]
-        SecItemDelete(lookup as CFDictionary)
+
+        // Update in place when the item exists so there is never a moment without a saved token.
+        let changes: [String: Any] = [
+            kSecValueData as String: data
+        ]
+        let updateStatus = SecItemUpdate(lookup as CFDictionary, changes as CFDictionary)
+        if updateStatus == errSecSuccess {
+            return
+        }
+        guard updateStatus == errSecItemNotFound else {
+            throw KeychainError.unexpectedStatus(updateStatus)
+        }
 
         var attributes = lookup
         attributes[kSecValueData as String] = data

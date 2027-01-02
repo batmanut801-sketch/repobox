@@ -13,6 +13,8 @@ final class AppState: ObservableObject {
     @Published var reposError: String?
     @Published var hasLoadedRepos = false
     @Published var notice: String?
+    /// Repositories the user pinned in the Repos list. Saved on this phone in UserDefaults.
+    @Published var pinnedRepoIDs: Set<Int> = []
     /// Repositories with an update request in progress. Each row shows its own spinner.
     @Published private(set) var updatingRepoIDs: Set<Int> = []
 
@@ -20,8 +22,10 @@ final class AppState: ObservableObject {
     private let keychain = KeychainStore()
     private let tokensKey = "repobox.tokens.v1"
     private let activeKey = "repobox.activeTokenID.v1"
+    private let pinnedKey = "repobox.pinnedRepoIDs.v1"
 
     init() {
+        loadPinnedRepos()
         loadTokens()
     }
 
@@ -102,22 +106,53 @@ final class AppState: ObservableObject {
         }
     }
 
+    // MARK: - Pinned repositories
+
+    private func loadPinnedRepos() {
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: pinnedKey),
+           let ids = try? JSONDecoder().decode([Int].self, from: data) {
+            pinnedRepoIDs = Set(ids)
+        }
+    }
+
+    private func persistPinnedRepos() {
+        if let data = try? JSONEncoder().encode(Array(pinnedRepoIDs).sorted()) {
+            UserDefaults.standard.set(data, forKey: pinnedKey)
+        }
+    }
+
+    /// Pins or unpins one repository and saves the pinned IDs on this phone.
+    func togglePinned(_ repoID: Int) {
+        if pinnedRepoIDs.contains(repoID) {
+            pinnedRepoIDs.remove(repoID)
+        } else {
+            pinnedRepoIDs.insert(repoID)
+        }
+        persistPinnedRepos()
+    }
+
     // MARK: - Token management
 
     @discardableResult
-    func addToken(raw: String, name: String, makeActive: Bool) throws -> StoredToken {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    func addToken(
+        raw: String,
+        name: String,
+        makeActive: Bool,
+        inspection: TokenInspection? = nil
+    ) throws -> StoredToken {
+        let trimmed = TokenInput.normalize(raw)
         guard !trimmed.isEmpty else { throw GitHubError.noToken }
         let cleanName = cleanTokenName(name, fallback: "Token \(tokens.count + 1)")
         let item = StoredToken(
             id: UUID(),
             name: cleanName,
             kind: TokenKind.detect(trimmed),
-            scopes: [],
-            login: nil,
+            scopes: inspection?.scopes ?? [],
+            login: inspection?.user.login,
             dateAdded: Date(),
-            expiresAt: nil,
-            lastChecked: nil,
+            expiresAt: inspection?.expiresAt,
+            lastChecked: inspection == nil ? nil : Date(),
             lastError: nil
         )
         try keychain.saveToken(trimmed, account: account(for: item.id))
@@ -202,11 +237,11 @@ final class AppState: ObservableObject {
         }
     }
 
-    func testConnection(token raw: String) async throws -> GitHubUser {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Checks a token with GitHub before it is saved and returns who it belongs to, plus scopes and expiry.
+    func inspectToken(_ raw: String) async throws -> TokenInspection {
+        let trimmed = TokenInput.normalize(raw)
         guard !trimmed.isEmpty else { throw GitHubError.noToken }
-        let info = try await GitHubClient(token: trimmed).inspectToken()
-        return info.user
+        return try await GitHubClient(token: trimmed).inspectToken()
     }
 
     private func cleanTokenName(_ name: String, fallback: String) -> String {
